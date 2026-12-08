@@ -1,5 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import { DEFAULT_COMPANIES } from '../shared/ats.js'
 
 export const DEFAULT_PROFILE = {
   name: '',
@@ -9,8 +10,9 @@ export const DEFAULT_PROFILE = {
   excludeKeywords: [],
   includeRemote: true,
   includeOtherCountries: false,
-  keys: { adzunaAppId: '', adzunaAppKey: '', adzunaCountry: 'be', joobleKey: '' },
-  enabledSources: { adzuna: true, jooble: true, arbeitnow: true, remotive: true }
+  companies: DEFAULT_COMPANIES,
+  keys: { joobleKey: '' },
+  enabledSources: { jooble: true, companies: true, arbeitnow: true, remotive: true }
 }
 
 const EMPTY = { profile: DEFAULT_PROFILE, jobs: {}, statuses: {}, sourceCache: {}, lastScan: null }

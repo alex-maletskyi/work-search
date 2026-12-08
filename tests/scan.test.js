@@ -5,7 +5,7 @@ import path from 'node:path'
 import { createStore, DEFAULT_PROFILE } from '../src/main/store.js'
 import { createHandlers } from '../src/main/ipc.js'
 import { queryForRole } from '../src/main/scan.js'
-import { installFetchMock } from './fixtures.js'
+import { installFetchMock, testCompanies } from './fixtures.js'
 
 let store, api, calls
 
@@ -17,7 +17,8 @@ beforeEach(() => {
   api['profile:save']({
     ...DEFAULT_PROFILE,
     skills: ['JavaScript', 'React', 'HTML', 'CSS', 'Node.js'],
-    keys: { adzunaAppId: 'id', adzunaAppKey: 'key', adzunaCountry: 'be', joobleKey: 'jk' }
+    companies: testCompanies,
+    keys: { joobleKey: 'jk' }
   })
 })
 
@@ -40,10 +41,18 @@ describe('scan', () => {
     const tiers = jobs.map((j) => j.tier)
     expect(tiers).toEqual([...tiers].sort((a, b) => ['brussels', 'belgium', 'remote'].indexOf(a) - ['brussels', 'belgium', 'remote'].indexOf(b)))
 
-    expect(lastScan.perSource).toMatchObject({ adzuna: { status: 'ok' }, jooble: { status: 'ok' }, arbeitnow: { status: 'ok' }, remotive: { status: 'ok' } })
+    expect(lastScan.perSource).toMatchObject({ companies: { status: 'ok' }, jooble: { status: 'ok' }, arbeitnow: { status: 'ok' }, remotive: { status: 'ok' } })
     expect(lastScan.stats.language).toBe(2)
-    // Adzuna was called once per role, without "junior" in the query.
-    expect(calls.filter((c) => c.url.includes('adzuna')).length).toBe(2)
+    // Jooble is called once per role; company pages once per company.
+    expect(calls.filter((c) => c.url.includes('jooble')).length).toBe(2)
+    expect(calls.filter((c) => /greenhouse|lever/.test(c.url)).length).toBe(6)
+    // Greenhouse's entity-encoded HTML is turned into clean text.
+    const pixel = jobs.find((j) => j.company === 'Pixel Forge')
+    expect(pixel.description).toContain('• You will build user interfaces')
+    expect(pixel.description).not.toMatch(/&lt;|<li>/)
+    expect(pixel.languageNote).toBeTruthy()
+    // Non-dev roles on company pages are dropped.
+    expect(jobs.some((j) => j.title === 'Account Executive')).toBe(false)
   })
 
   it('never shows hidden jobs again, even from another source', async () => {
@@ -73,14 +82,27 @@ describe('scan', () => {
     expect(api['tracker:list']()[0]).toMatchObject({ status: 'applied', job: { title: job.title } })
   })
 
-  it('skips keyed sources without keys and reports API errors', async () => {
-    api['profile:save']({ ...store.get().profile, keys: { adzunaAppId: '', adzunaAppKey: '', joobleKey: 'jk' } })
+  it('skips Jooble without a key and reports API errors', async () => {
+    api['profile:save']({ ...store.get().profile, keys: { joobleKey: '' } })
+    const { lastScan } = await api['jobs:scan']()
+    expect(lastScan.perSource.jooble.status).toBe('missing-key')
+
+    api['profile:save']({ ...store.get().profile, keys: { joobleKey: 'jk' } })
     globalThis.fetch = async (url) =>
       String(url).includes('jooble') ? new Response('bad key', { status: 403 }) : new Response('{"data":[],"jobs":[]}')
-    const { lastScan } = await api['jobs:scan']()
-    expect(lastScan.perSource.adzuna.status).toBe('missing-key')
-    expect(lastScan.perSource.jooble.status).toBe('error')
-    expect(lastScan.errors[0]).toMatch(/Jooble: HTTP 403/)
+    const second = await api['jobs:scan']()
+    expect(second.lastScan.perSource.jooble.status).toBe('error')
+    expect(second.lastScan.errors).toContainEqual(expect.stringMatching(/Jooble: HTTP 403/))
+  })
+
+  it('keeps scanning when one company page is broken', async () => {
+    api['profile:save']({ ...store.get().profile, companies: [...testCompanies, { name: 'Gone', url: 'https://jobs.lever.co/gone-co' }] })
+    const { jobs, lastScan } = await api['jobs:scan']()
+    expect(lastScan.perSource.companies.status).toBe('ok')
+    expect(lastScan.errors).toContainEqual(expect.stringMatching(/^Gone: HTTP 404/))
+    expect(jobs.some((j) => j.company === 'Pixel Forge')).toBe(true)
+    // The EU Lever host was tried after the US one failed.
+    expect(calls.some((c) => c.url.startsWith('https://api.eu.lever.co/v0/postings/gone-co'))).toBe(true)
   })
 })
 

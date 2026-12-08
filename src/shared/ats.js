@@ -1,0 +1,56 @@
+// Recognises a company's careers page URL and turns it into the public JSON
+// feed of the job platform (ATS) behind it. Shared by the UI (to validate
+// what you paste) and the main process (to fetch).
+
+const RULES = [
+  { ats: 'greenhouse', re: /(?:job-)?boards(?:\.eu)?\.greenhouse\.io\/(?:embed\/job_board\?for=)?([\w-]+)/i },
+  { ats: 'greenhouse', re: /boards-api(?:\.eu)?\.greenhouse\.io\/v1\/boards\/([\w-]+)/i },
+  { ats: 'lever', re: /jobs(?:\.eu)?\.lever\.co\/([\w.-]+)/i },
+  { ats: 'lever', re: /api(?:\.eu)?\.lever\.co\/v0\/postings\/([\w.-]+)/i },
+  { ats: 'ashby', re: /jobs\.ashbyhq\.com\/([\w.%-]+)/i },
+  { ats: 'ashby', re: /api\.ashbyhq\.com\/posting-api\/job-board\/([\w.%-]+)/i },
+  { ats: 'recruitee', re: /([\w-]+)\.recruitee\.com/i }
+]
+
+export const ATS_NAMES = { greenhouse: 'Greenhouse', lever: 'Lever', ashby: 'Ashby', recruitee: 'Recruitee' }
+
+export function parseCareersUrl(url = '') {
+  const clean = String(url).trim()
+  for (const { ats, re } of RULES) {
+    const m = clean.match(re)
+    if (m) return { ats, slug: m[1], eu: /\.eu\./i.test(clean) }
+  }
+  return null
+}
+
+// Feed URLs to try in order (EU-hosted boards live on a different domain).
+export function feedUrls({ ats, slug, eu }) {
+  switch (ats) {
+    case 'greenhouse': {
+      const urls = ['https://boards-api.greenhouse.io', 'https://boards-api.eu.greenhouse.io'].map(
+        (h) => `${h}/v1/boards/${slug}/jobs?content=true`
+      )
+      return eu ? urls.reverse() : urls
+    }
+    case 'lever': {
+      const urls = ['https://api.lever.co', 'https://api.eu.lever.co'].map((h) => `${h}/v0/postings/${slug}?mode=json`)
+      return eu ? urls.reverse() : urls
+    }
+    case 'ashby':
+      return [`https://api.ashbyhq.com/posting-api/job-board/${slug}`]
+    case 'recruitee':
+      return [`https://${slug}.recruitee.com/api/offers/`]
+    default:
+      return []
+  }
+}
+
+// Verified Belgian tech companies with public job boards (Dec 2026).
+export const DEFAULT_COMPANIES = [
+  { name: 'Collibra', url: 'https://job-boards.greenhouse.io/collibra' },
+  { name: 'Qover', url: 'https://jobs.lever.co/Qover' },
+  { name: 'In The Pocket', url: 'https://job-boards.greenhouse.io/inthepocket' },
+  { name: 'Showpad', url: 'https://job-boards.greenhouse.io/showpad' },
+  { name: 'Guardsquare', url: 'https://job-boards.greenhouse.io/guardsquare' },
+  { name: 'Deliverect', url: 'https://jobs.lever.co/deliverect' }
+]

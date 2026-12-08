@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react'
 import TagInput from '../components/TagInput.jsx'
+import CompanyList from '../components/CompanyList.jsx'
 
 const SKILL_SUGGESTIONS = ['JavaScript', 'TypeScript', 'React', 'Node.js', 'HTML', 'CSS', 'Git', 'SQL', 'Tailwind', 'Next.js', 'Express', 'REST', 'Python', 'Vue', 'Figma', 'Jest']
 const ROLE_SUGGESTIONS = ['Front-end Developer', 'Full-stack Developer', 'Web Developer', 'React Developer', 'JavaScript Developer', 'Software Engineer']
 
 const KEY_HELP = {
-  adzuna: { url: 'https://developer.adzuna.com/signup', text: 'Free. Sign up, then copy the App ID and App Key.' },
-  jooble: { url: 'https://be.jooble.org/api/about', text: 'Free, 100 searches/day. The key arrives by email.' }
+  jooble: { url: 'https://be.jooble.org/api/about', text: 'Free, 100 searches/day. Ask for a Belgium key; it arrives by email.' }
 }
 
 export default function Profile({ profile, onSaved }) {
@@ -114,30 +114,8 @@ export default function Profile({ profile, onSaved }) {
           </button>
         </div>
         <p className="muted small">
-          Arbeitnow and Remotive work without a key. Adzuna and Jooble have the most Belgian ads and need a free key.
+          Jooble has the most Belgian ads and needs a free key. Everything else works without one.
         </p>
-
-        <div className="source-block">
-          <label className="check">
-            <input type="checkbox" checked={form.enabledSources.adzuna} onChange={(e) => setSource('adzuna', e.target.checked)} />
-            <strong>Adzuna</strong>
-          </label>
-          <div className="key-row">
-            <input
-              type={showKeys ? 'text' : 'password'}
-              placeholder="App ID"
-              value={form.keys.adzunaAppId}
-              onChange={(e) => setKey({ adzunaAppId: e.target.value.trim() })}
-            />
-            <input
-              type={showKeys ? 'text' : 'password'}
-              placeholder="App Key"
-              value={form.keys.adzunaAppKey}
-              onChange={(e) => setKey({ adzunaAppKey: e.target.value.trim() })}
-            />
-          </div>
-          <KeyHelp {...KEY_HELP.adzuna} />
-        </div>
 
         <div className="source-block">
           <label className="check">
@@ -153,6 +131,18 @@ export default function Profile({ profile, onSaved }) {
             />
           </div>
           <KeyHelp {...KEY_HELP.jooble} />
+        </div>
+
+        <div className="source-block">
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={form.enabledSources.companies}
+              onChange={(e) => setSource('companies', e.target.checked)}
+            />
+            <strong>Company pages</strong> <span className="muted small">career pages of companies you pick, no key, full ad text</span>
+          </label>
+          <CompanyList value={form.companies} onChange={(companies) => set({ companies })} />
         </div>
 
         <div className="source-block inline">

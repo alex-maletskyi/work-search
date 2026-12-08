@@ -25,18 +25,20 @@ export function dedupeKey(job) {
 async function fetchSource(source, profile, cache, now) {
   if (source.cacheHours && cache[source.id]) {
     const age = (now - new Date(cache[source.id].fetchedAt)) / 36e5
-    if (age < source.cacheHours) return { jobs: cache[source.id].jobs, cached: true }
+    if (age < source.cacheHours) return { jobs: cache[source.id].jobs, warnings: [], cached: true }
   }
-  let jobs
+  // A source returns either an array of jobs or { jobs, warnings }.
+  const unwrap = (r) => (Array.isArray(r) ? { jobs: r, warnings: [] } : { jobs: r.jobs, warnings: r.warnings || [] })
+  let result
   if (source.perRole === false) {
-    jobs = await source.search({ keys: profile.keys })
+    result = unwrap(await source.search({ keys: profile.keys, profile }))
   } else {
     const roles = [...new Set((profile.roles.length ? profile.roles : ['developer']).map(queryForRole))]
-    const results = await Promise.all(roles.map((role) => source.search({ role, keys: profile.keys })))
-    jobs = results.flat()
+    const results = (await Promise.all(roles.map((role) => source.search({ role, keys: profile.keys, profile })))).map(unwrap)
+    result = { jobs: results.flatMap((r) => r.jobs), warnings: results.flatMap((r) => r.warnings) }
   }
-  if (source.cacheHours) cache[source.id] = { fetchedAt: new Date(now).toISOString(), jobs }
-  return { jobs, cached: false }
+  if (source.cacheHours) cache[source.id] = { fetchedAt: new Date(now).toISOString(), jobs: result.jobs }
+  return { ...result, cached: false }
 }
 
 // Pure filter + rank step, separated from fetching so it can be unit tested.
@@ -45,17 +47,25 @@ export function processJobs(rawJobs, profile, statuses = {}) {
   const hiddenKeys = new Set(
     Object.values(statuses).filter((s) => s.status === 'hidden' && s.job).map((s) => dedupeKey(s.job))
   )
+  // Collapse duplicates, keeping the copy with the fullest ad text
+  // (company pages beat Jooble's short previews).
+  const byKey = new Map()
   const seenIds = new Set()
-  const seenKeys = new Set()
-  const kept = []
-
   for (const job of rawJobs) {
     if (!job.title || !job.url) continue
     const key = dedupeKey(job)
-    if (seenIds.has(job.id) || seenKeys.has(key)) { stats.duplicates++; continue }
+    if (seenIds.has(job.id) || byKey.has(key)) {
+      stats.duplicates++
+      const prev = byKey.get(key)
+      if (prev && (job.description || '').length > (prev.description || '').length) byKey.set(key, job)
+      continue
+    }
     seenIds.add(job.id)
-    seenKeys.add(key)
+    byKey.set(key, job)
+  }
 
+  const kept = []
+  for (const [key, job] of byKey) {
     if (statuses[job.id]?.status === 'hidden' || hiddenKeys.has(key)) { stats.hidden++; continue }
 
     const lang = checkLanguage(job.title, job.description)
@@ -88,9 +98,10 @@ export async function runScan(store, { now = Date.now() } = {}) {
         return
       }
       try {
-        const { jobs, cached } = await fetchSource(source, profile, cache, now)
-        perSource[source.id] = { status: cached ? 'cached' : 'ok', count: jobs.length }
+        const { jobs, warnings, cached } = await fetchSource(source, profile, cache, now)
+        perSource[source.id] = { status: cached ? 'cached' : 'ok', count: jobs.length, warnings }
         raw.push(...jobs)
+        errors.push(...warnings)
       } catch (err) {
         perSource[source.id] = { status: 'error', error: err.message }
         errors.push(`${source.name}: ${err.message}`)

@@ -17,6 +17,16 @@ export function stripHtml(html = '') {
     .trim()
 }
 
+// Some feeds (Greenhouse) send HTML as escaped entities: "&lt;p&gt;".
+export function decodeEntities(text = '') {
+  return String(text)
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+}
+
 // Lowercase and unify common spelling variants so "Front-End", "front end"
 // and "frontend" all compare equal.
 export function normalize(text = '') {

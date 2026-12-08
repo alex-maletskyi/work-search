@@ -14,7 +14,7 @@ No AI, no tokens, no scraping. It only uses official job APIs, and everything is
 
 ## How a scan works
 
-1. **Fetch** from every enabled source. Keyed sources run one search per role in your profile.
+1. **Fetch** from every enabled source. Jooble runs one search per role in your profile; company pages are read once each.
 2. **Dedupe** the same ad posted on several sites (title + company).
 3. **English only.** A stopword check drops ads written in Dutch, French or German, and a phrase check drops English ads that *require* Dutch/French ("fluent in Dutch", "bilingual FR/NL"). Ads where Dutch is "a plus" are kept and flagged.
 4. **Relevance.** Keeps ads whose title matches one of your roles, or that mention at least 2 of your skills.
@@ -29,12 +29,14 @@ No AI, no tokens, no scraping. It only uses official job APIs, and everything is
 
 | Source | Key | Notes |
 | --- | --- | --- |
-| [Adzuna](https://developer.adzuna.com/signup) | Free (App ID + App Key) | Biggest Belgian coverage. Returns a ~500 char preview of each ad. |
-| [Jooble](https://be.jooble.org/api/about) | Free, 100 requests/day | Ask for a **Belgium** key. Aggregates Jobat, Indeed and others. |
+| [Jooble](https://be.jooble.org/api/about) | Free, 100 requests/day | Ask for a **Belgium** key. Aggregates Jobat, Indeed and others. Returns a short preview of each ad. |
+| **Company pages** | None | Career pages of companies you choose, read from their job platform's public feed (Greenhouse, Lever, Ashby, Recruitee). Full ad text, no limits. Starts with 6 Belgian tech companies; add more on the Profile page by pasting a careers link. |
 | [Arbeitnow](https://www.arbeitnow.com/blog/job-board-api) | None | EU tech jobs; only Belgian and remote ones are kept. |
 | [Remotive](https://remotive.com/remote-jobs/api) | None | Remote software jobs open to Europe. Cached for 6 hours to respect their limit of a few calls per day. Jobs credited to Remotive with a link back, as their terms ask. |
 
-Paste keys on the Profile page. They stay in the local data file.
+Adzuna was dropped: its free tier is now only 25 trial calls, then paid.
+
+The Jooble key stays in the local data file. When the same job appears on Jooble and on a company page, the company page version (full text) is kept.
 
 ## Run it
 
@@ -53,7 +55,8 @@ Data lives in one JSON file in the app's user-data folder (on Windows `%APPDATA%
 
 ```
 src/main/          Electron main process (Node)
-  sources/         one file per job API, each returns the same job shape
+  sources/         one file per job source, each returns the same job shape
+src/shared/ats.js  detects Greenhouse/Lever/Ashby/Recruitee from a careers URL
   language.js      English-only filter
   rank.js          location tiers and match score
   scan.js          fetch → dedupe → filter → rank → save

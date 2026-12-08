@@ -71,8 +71,8 @@ export default function JobDetail({ job, onStatus, onClose }) {
         {job.sourceName} · posted {timeAgo(job.postedAt)} {job.salary && `· ${job.salary}`}
       </div>
       <div className="description">{job.description || 'No description provided. Open the ad to read it.'}</div>
-      {job.source === 'adzuna' && (
-        <p className="muted small">Adzuna only shares a short preview. Open the ad for the full text.</p>
+      {job.source === 'jooble' && (
+        <p className="muted small">Jooble only shares a short preview. Open the ad for the full text.</p>
       )}
     </aside>
   )

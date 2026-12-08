@@ -141,3 +141,11 @@ input, select { font: inherit; color: inherit; }
 .tracker-actions { display: flex; gap: 6px; align-items: flex-start; flex-shrink: 0; }
 .note { margin-top: 6px; border: 1px solid transparent; border-radius: 6px; padding: 5px 7px; background: var(--bg); }
 .note:focus { border-color: var(--border); outline: 0; background: var(--panel); }
+
+/* Company feeds */
+.companies { margin-top: 6px; }
+.company-row { display: flex; align-items: center; gap: 8px; padding: 5px 0; border-bottom: 1px dashed var(--border); }
+.company-url { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+.small-x { font-size: 18px; }
+.key-row input.company-name { flex: 0 0 170px; }
+.field-error { color: var(--red); font-size: 12px; margin: 2px 0 6px; }

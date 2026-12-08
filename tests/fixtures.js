@@ -2,16 +2,36 @@
 // tests and by the UI preview script, since the APIs need keys / network.
 const daysAgo = (n) => new Date(Date.now() - n * 864e5).toISOString()
 
-export const adzunaPayload = {
-  results: [
-    { id: '101', title: 'Junior Front-End Developer', company: { display_name: 'Pixel Forge' }, location: { display_name: 'Brussels', area: ['Belgium', 'Brussels'] }, description: 'Join our product team in Brussels as a junior developer. You will build user interfaces with React, JavaScript, HTML and CSS. Our team works in English. Knowledge of Dutch is a plus.', redirect_url: 'https://www.adzuna.be/details/101', created: daysAgo(1), salary_min: 38000, salary_max: 45000, salary_is_predicted: '0' },
-    { id: '102', title: 'Full Stack Developer (React / Node.js)', company: { display_name: 'Datalane' }, location: { display_name: 'Etterbeek, Brussels', area: ['Belgium'] }, description: 'We are a scale-up looking for a full-stack developer with React, Node.js and SQL. 1-2 years of experience or a strong portfolio. English is our working language.', redirect_url: 'https://www.adzuna.be/details/102', created: daysAgo(3) },
-    { id: '103', title: 'Senior Front-end Engineer', company: { display_name: 'BigBank' }, location: { display_name: 'Brussels', area: ['Belgium'] }, description: 'You have 7+ years of experience with React and TypeScript and you will lead the team.', redirect_url: 'https://www.adzuna.be/details/103', created: daysAgo(2) },
-    { id: '104', title: 'Front-end Developer', company: { display_name: 'GovTech' }, location: { display_name: 'Leuven', area: ['Belgium'] }, description: 'You will work with Angular and the team. Fluent in Dutch and French is required for this role.', redirect_url: 'https://www.adzuna.be/details/104', created: daysAgo(4) },
-    { id: '105', title: 'Frontend ontwikkelaar', company: { display_name: 'Webbureau' }, location: { display_name: 'Gent', area: ['Belgium'] }, description: 'Wij zoeken een frontend ontwikkelaar voor ons team. Je hebt ervaring met React en je bent een teamspeler.', redirect_url: 'https://www.adzuna.be/details/105', created: daysAgo(1) },
-    { id: '106', title: 'Graduate Web Developer', company: { display_name: 'Studio North' }, location: { display_name: 'Antwerpen', area: ['Belgium'] }, description: 'Graduate programme for web developers. You will learn JavaScript, React and CSS with our senior team. English speaking office.', redirect_url: 'https://www.adzuna.be/details/106', created: daysAgo(5) }
-  ]
+// Greenhouse sends HTML entity-encoded, like the real API.
+const gh = (id, title, location, html, days) => ({
+  id, title, location: { name: location }, absolute_url: `https://job-boards.greenhouse.io/x/jobs/${id}`,
+  updated_at: daysAgo(days), content: html.replace(/</g, '&lt;').replace(/>/g, '&gt;')
+})
+
+export const greenhouseBoards = {
+  pixelforge: { jobs: [gh(101, 'Junior Front-End Developer', 'Brussels, Belgium', '<p>Join our product team in Brussels as a junior developer.</p><ul><li>You will build user interfaces with React, JavaScript, HTML and CSS.</li><li>Our team works in English. Knowledge of Dutch is a plus.</li></ul>', 1),
+    gh(107, 'Account Executive', 'Brussels, Belgium', '<p>Sell our product to the enterprise market with the team.</p>', 1)] },
+  bigbank: { jobs: [gh(103, 'Senior Front-end Engineer', 'Brussels', '<p>You have 7+ years of experience with React and TypeScript and you will lead the team.</p>', 2)] },
+  govtech: { jobs: [gh(104, 'Front-end Developer', 'Leuven', '<p>You will work with Angular and the team. Fluent in Dutch and French is required for this role.</p>', 4)] },
+  webbureau: { jobs: [gh(105, 'Frontend ontwikkelaar', 'Gent', '<p>Wij zoeken een frontend ontwikkelaar voor ons team. Je hebt ervaring met React en je bent een teamspeler.</p>', 1)] },
+  studionorth: { jobs: [gh(106, 'Graduate Web Developer', 'Antwerpen, Belgium', '<p>Graduate programme for web developers. You will learn JavaScript, React and CSS with our senior team. English speaking office.</p>', 5)] }
 }
+
+export const leverBoards = {
+  datalane: [{ id: 'abc-102', text: 'Full Stack Developer (React / Node.js)', hostedUrl: 'https://jobs.lever.co/datalane/abc-102', createdAt: Date.now() - 3 * 864e5, workplaceType: 'hybrid',
+    categories: { location: 'Etterbeek, Brussels', commitment: 'Full-time' },
+    descriptionPlain: 'We are a scale-up looking for a full-stack developer.',
+    lists: [{ text: 'What you bring', content: '<li>React, Node.js and SQL</li><li>1-2 years of experience or a strong portfolio</li>' }],
+    additionalPlain: 'English is our working language.' }]
+}
+
+export const testCompanies = [
+  ...Object.keys(greenhouseBoards).map((slug) => ({
+    name: { pixelforge: 'Pixel Forge', bigbank: 'BigBank', govtech: 'GovTech', webbureau: 'Webbureau', studionorth: 'Studio North' }[slug],
+    url: `https://job-boards.greenhouse.io/${slug}`
+  })),
+  { name: 'Datalane', url: 'https://jobs.lever.co/datalane' }
+]
 
 export const jooblePayload = {
   totalCount: 3,
@@ -44,11 +64,14 @@ export function installFetchMock() {
     calls.push({ url: String(url), options })
     const u = String(url)
     let body
-    if (u.includes('api.adzuna.com')) body = adzunaPayload
+    const gh = u.match(/boards-api\.greenhouse\.io\/v1\/boards\/([\w-]+)/)
+    const lv = u.match(/api\.lever\.co\/v0\/postings\/([\w.-]+)/)
+    if (gh) body = greenhouseBoards[gh[1]]
+    else if (lv) body = leverBoards[lv[1]]
     else if (u.includes('jooble.org/api')) body = jooblePayload
     else if (u.includes('arbeitnow.com')) body = u.includes('page=1') ? arbeitnowPayload : { data: [] }
     else if (u.includes('remotive.com')) body = remotivePayload
-    else return new Response('not found', { status: 404 })
+    if (!body) return new Response('not found', { status: 404 })
     return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
   }
   return calls
