@@ -1,0 +1,34 @@
+{
+  "name": "work-hunt",
+  "version": "0.1.0",
+  "description": "Desktop app that finds English-speaking junior dev jobs in Brussels, Belgium and remote, ranked against your profile.",
+  "main": "./out/main/index.js",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "start": "electron-vite preview",
+    "test": "vitest run",
+    "dist": "electron-vite build && electron-builder"
+  },
+  "build": {
+    "appId": "com.workhunt.app",
+    "productName": "Work Hunt",
+    "files": ["out/**/*"],
+    "win": { "target": "nsis" },
+    "mac": { "target": "dmg" },
+    "linux": { "target": "AppImage" }
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "@vitejs/plugin-react": "^6.3.1",
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0",
+    "electron-vite": "^6.0.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "vite": "^8.4.2",
+    "vitest": "^5.1.2"
+  }
+}
