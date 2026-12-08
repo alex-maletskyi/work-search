@@ -54,9 +54,17 @@ describe('scoreJob', () => {
     expect(r.matchedSkills).toEqual([])
   })
 
-  it('applies exclude keywords', () => {
-    const r = scoreJob({ title: 'Junior Web Developer', description: 'PHP and Laravel', location: 'Brussels' }, profile)
-    expect(r.reasons).toContain('Contains "PHP"')
+  it('excludes a job when an exclude word is in the title', () => {
+    const r = scoreJob({ title: 'Senior React Developer', description: 'React', location: 'Brussels' }, { ...profile, excludeKeywords: ['senior'] })
+    expect(r.excludedBy).toBe('senior')
+  })
+
+  it('only lowers the score when an exclude word is just in the ad text', () => {
+    const base = scoreJob({ title: 'Junior Web Developer', description: 'JavaScript and React. Learn from our senior team.', location: 'Brussels' }, { ...profile, excludeKeywords: [] })
+    const r = scoreJob({ title: 'Junior Web Developer', description: 'JavaScript and React. Learn from our senior team.', location: 'Brussels' }, { ...profile, excludeKeywords: ['Senior'] })
+    expect(r.excludedBy).toBeNull()
+    expect(r.score).toBe(base.score - 40)
+    expect(r.reasons).toContain('Mentions "Senior"')
   })
 })
 

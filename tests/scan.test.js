@@ -55,6 +55,22 @@ describe('scan', () => {
     expect(jobs.some((j) => j.title === 'Account Executive')).toBe(false)
   })
 
+  it('removes jobs with an exclude word in the title, also right after saving the profile', async () => {
+    const before = await api['jobs:scan']()
+    expect(before.jobs.some((j) => /senior/i.test(j.title))).toBe(true)
+
+    api['profile:save']({ ...store.get().profile, excludeKeywords: ['Senior'] })
+    // No new scan needed: the current results update immediately.
+    const now = api['jobs:results']()
+    expect(now.jobs.some((j) => /senior/i.test(j.title))).toBe(false)
+    // "Graduate Web Developer" mentions a senior team in its text but stays.
+    expect(now.jobs.some((j) => j.title === 'Graduate Web Developer')).toBe(true)
+
+    const after = await api['jobs:scan']()
+    expect(after.jobs.some((j) => /senior/i.test(j.title))).toBe(false)
+    expect(after.lastScan.stats.excluded).toBe(1)
+  })
+
   it('never shows hidden jobs again, even from another source', async () => {
     const { jobs } = await api['jobs:scan']()
     const pixel = jobs.find((j) => j.company === 'Pixel Forge')

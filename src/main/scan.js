@@ -43,7 +43,7 @@ async function fetchSource(source, profile, cache, now) {
 
 // Pure filter + rank step, separated from fetching so it can be unit tested.
 export function processJobs(rawJobs, profile, statuses = {}) {
-  const stats = { fetched: rawJobs.length, duplicates: 0, language: 0, irrelevant: 0, location: 0, hidden: 0, kept: 0 }
+  const stats = { fetched: rawJobs.length, duplicates: 0, language: 0, irrelevant: 0, location: 0, hidden: 0, excluded: 0, kept: 0 }
   const hiddenKeys = new Set(
     Object.values(statuses).filter((s) => s.status === 'hidden' && s.job).map((s) => dedupeKey(s.job))
   )
@@ -72,6 +72,7 @@ export function processJobs(rawJobs, profile, statuses = {}) {
     if (!lang.english || lang.requiresOtherLanguage) { stats.language++; continue }
 
     const scored = scoreJob(job, profile)
+    if (scored.excludedBy) { stats.excluded++; continue }
     if (!matchesRole(job, profile.roles) && scored.matchedSkills.length < 2) { stats.irrelevant++; continue }
     if (scored.tier === 'remote' && !profile.includeRemote) { stats.location++; continue }
     if (scored.tier === 'other' && !profile.includeOtherCountries) { stats.location++; continue }
@@ -134,7 +135,9 @@ export function getResults(store) {
   const data = store.get()
   const lastAt = data.lastScan?.at
   const jobs = Object.values(data.jobs)
-    .filter((j) => j.lastSeenAt === lastAt && data.statuses[j.id]?.status !== 'hidden')
+    // excludedBy is refreshed by rescore() when the profile is saved, so a new
+    // exclude word takes effect right away, without another scan.
+    .filter((j) => j.lastSeenAt === lastAt && !j.excludedBy && data.statuses[j.id]?.status !== 'hidden')
     .map((j) => ({ ...j, status: data.statuses[j.id]?.status || 'new', isNew: j.firstSeenAt === lastAt }))
     .sort(compareJobs)
   return { jobs, lastScan: data.lastScan }

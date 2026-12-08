@@ -118,7 +118,7 @@ export default function Search({ profile, onTrackerChange, goToProfile }) {
             ))}
             <span className="muted small">
               Filtered out: {last.stats.language} non-English, {last.stats.irrelevant} off-topic, {last.stats.location} location,{' '}
-              {last.stats.hidden} hidden, {last.stats.duplicates} duplicates
+              {last.stats.excluded ?? 0} excluded, {last.stats.hidden} hidden, {last.stats.duplicates} duplicates
             </span>
           </div>
         )}

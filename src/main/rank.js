@@ -60,8 +60,15 @@ export function scoreJob(job, profile) {
   if (MANY_YEARS.test(job.description || '')) { score -= 25; reasons.push('Asks for 5+ years') }
   else if (SOME_YEARS.test(job.description || '') && !junior && profile.experience !== '3+') { score -= 10; reasons.push('Asks for 3-4 years') }
 
+  // Exclude words: in the title the job is removed (see scan.js); only in the
+  // ad text it is kept but pushed down, since junior ads often say things like
+  // "learn from our senior team".
+  const title = normalize(job.title)
+  let excludedBy = null
   for (const word of profile.excludeKeywords || []) {
-    if (word && containsTerm(text, word)) { score -= 40; reasons.push(`Contains "${word}"`) }
+    if (!word) continue
+    if (containsTerm(title, word)) { excludedBy = word; break }
+    if (containsTerm(text, word)) { score -= 40; reasons.push(`Mentions "${word}"`) }
   }
 
   const tier = locationTier(job)
@@ -70,7 +77,8 @@ export function scoreJob(job, profile) {
     matchedSkills,
     missingSkills,
     tier,
-    reasons
+    reasons,
+    excludedBy
   }
 }
 
