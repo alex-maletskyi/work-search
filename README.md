@@ -42,9 +42,9 @@ Requires Node.js 20+.
 
 ```bash
 npm install
-npm run dev      # start the app with hot reload
+npm run dev      # start the app (first run downloads Electron, ~100 MB)
 npm test         # unit tests for filtering, ranking and scanning
-npm run dist     # build an installer into dist/
+npm run dist     # build an installer into dist/ (fetches electron-builder on demand)
 ```
 
 Data lives in one JSON file in the app's user-data folder (on Windows `%APPDATA%\work-hunt\work-hunt-data.json`).
