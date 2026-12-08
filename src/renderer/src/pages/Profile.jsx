@@ -61,11 +61,11 @@ export default function Profile({ profile, onSaved }) {
 
       <section className="card">
         <h3>Skills</h3>
-        <p className="muted small">Each skill found in an ad raises its match score. Press Enter after each one.</p>
+        <p className="muted small">Each skill found in an ad raises its match score.</p>
         <TagInput
           value={form.skills}
           onChange={(skills) => set({ skills })}
-          placeholder="e.g. React"
+          placeholder="Type a skill, e.g. React"
           suggestions={SKILL_SUGGESTIONS}
         />
       </section>
@@ -76,7 +76,7 @@ export default function Profile({ profile, onSaved }) {
         <TagInput
           value={form.roles}
           onChange={(roles) => set({ roles })}
-          placeholder="e.g. Front-end Developer"
+          placeholder="Type a role, e.g. Front-end Developer"
           suggestions={ROLE_SUGGESTIONS}
         />
       </section>
@@ -101,7 +101,7 @@ export default function Profile({ profile, onSaved }) {
           <TagInput
             value={form.excludeKeywords}
             onChange={(excludeKeywords) => set({ excludeKeywords })}
-            placeholder="e.g. PHP, SAP, Java"
+            placeholder="Type a word, e.g. PHP"
           />
         </div>
       </section>

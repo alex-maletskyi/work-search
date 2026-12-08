@@ -1,6 +1,7 @@
 import { useState } from 'react'
 
-// Type a value and press Enter or comma to add it as a tag.
+// Type a value, then click Add (or press Enter) to add it as a tag.
+// Several values can be added at once, separated by commas.
 export default function TagInput({ value, onChange, placeholder, suggestions = [] }) {
   const [draft, setDraft] = useState('')
 
@@ -18,29 +19,33 @@ export default function TagInput({ value, onChange, placeholder, suggestions = [
 
   return (
     <div>
-      <div className="tag-input">
-        {value.map((tag) => (
-          <span key={tag} className="tag">
-            {tag}
-            <button aria-label={`Remove ${tag}`} onClick={() => onChange(value.filter((v) => v !== tag))}>
-              ×
-            </button>
-          </span>
-        ))}
+      {value.length > 0 && (
+        <div className="tag-list">
+          {value.map((tag) => (
+            <span key={tag} className="tag">
+              {tag}
+              <button aria-label={`Remove ${tag}`} onClick={() => onChange(value.filter((v) => v !== tag))}>
+                ×
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
+      <div className="tag-add">
         <input
           value={draft}
-          placeholder={value.length ? '' : placeholder}
+          placeholder={placeholder}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
-            if ((e.key === 'Enter' || e.key === ',') && draft.trim()) {
+            if (e.key === 'Enter' && draft.trim()) {
               e.preventDefault()
               add(draft)
-            } else if (e.key === 'Backspace' && !draft && value.length) {
-              onChange(value.slice(0, -1))
             }
           }}
-          onBlur={() => draft.trim() && add(draft)}
         />
+        <button className="btn" onClick={() => add(draft)} disabled={!draft.trim()}>
+          Add
+        </button>
       </div>
       {unused.length > 0 && (
         <div className="suggestions">
