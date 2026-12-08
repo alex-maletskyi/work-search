@@ -95,6 +95,34 @@ describe('scan', () => {
     expect(second.lastScan.errors).toContainEqual(expect.stringMatching(/Jooble: HTTP 403/))
   })
 
+  it('tries be.jooble.org first, then jooble.org', async () => {
+    const base = globalThis.fetch
+    const hosts = []
+    globalThis.fetch = async (url, opts) => {
+      const u = String(url)
+      if (u.includes('jooble')) {
+        hosts.push(new URL(u).host)
+        if (u.startsWith('https://be.jooble.org')) return new Response('<!DOCTYPE html><html><head><title>Error 403</title></head></html>', { status: 403, statusText: 'Forbidden' })
+      }
+      return base(url, opts)
+    }
+    const { lastScan } = await api['jobs:scan']()
+    // One search per role (2 roles): each tries the Belgian host, then falls back.
+    expect(hosts.sort()).toEqual(['be.jooble.org', 'be.jooble.org', 'jooble.org', 'jooble.org'])
+    expect(lastScan.perSource.jooble.status).toBe('ok')
+  })
+
+  it('shows a short error, not an HTML page, when the key is rejected everywhere', async () => {
+    globalThis.fetch = async (url) =>
+      String(url).includes('jooble')
+        ? new Response('<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head><title>Error 403</title><meta name="robots"></head><body>…</body></html>', { status: 403, statusText: 'Forbidden' })
+        : new Response('{"data":[],"jobs":[]}')
+    const { lastScan } = await api['jobs:scan']()
+    const msg = lastScan.errors.find((e) => e.startsWith('Jooble'))
+    expect(msg).toMatch(/^Jooble: HTTP 403 Forbidden\. Key rejected/)
+    expect(msg).not.toMatch(/DOCTYPE|<html/)
+  })
+
   it('keeps scanning when one company page is broken', async () => {
     api['profile:save']({ ...store.get().profile, companies: [...testCompanies, { name: 'Gone', url: 'https://jobs.lever.co/gone-co' }] })
     const { jobs, lastScan } = await api['jobs:scan']()
