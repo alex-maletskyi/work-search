@@ -4,6 +4,8 @@ export function stripHtml(html = '') {
   return String(html)
     .replace(/<(br|\/p|\/li|\/h\d)\s*\/?>/gi, '\n')
     .replace(/<li[^>]*>/gi, '• ')
+    // Inline tags (bold, links...) sit inside sentences: drop them without a space.
+    .replace(/<\/?(b|i|u|em|strong|span|a|code|small|sup|sub|font|mark)\b[^>]*>/gi, '')
     .replace(/<[^>]+>/g, ' ')
     .replace(/&nbsp;/g, ' ')
     .replace(/&amp;/g, '&')

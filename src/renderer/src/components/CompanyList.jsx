@@ -1,8 +1,9 @@
 import { useState } from 'react'
-import { parseCareersUrl, ATS_NAMES } from '../../../shared/ats.js'
+import { parseCareersUrl, isBlockedSite, ATS_NAMES } from '../../../shared/ats.js'
 
 // Companies whose career pages are scanned directly. Paste the link of their
-// jobs page; the platform (Greenhouse, Lever, Ashby, Recruitee) is detected.
+// jobs page: known job platforms are detected and read through their feed,
+// any other site is read page by page.
 export default function CompanyList({ value, onChange }) {
   const [url, setUrl] = useState('')
   const [name, setName] = useState('')
@@ -11,14 +12,21 @@ export default function CompanyList({ value, onChange }) {
   const add = () => {
     const parsed = parseCareersUrl(url)
     if (!parsed) {
-      setError('Paste a jobs page link from Greenhouse, Lever, Ashby or Recruitee (e.g. https://jobs.lever.co/company).')
+      setError(
+        isBlockedSite(url)
+          ? "Job boards like LinkedIn and Indeed don't allow automated reading. Add the company's own careers page instead."
+          : 'Paste the full link of the careers page, starting with https://'
+      )
       return
     }
-    if (value.some((c) => { const p = parseCareersUrl(c.url); return p && p.ats === parsed.ats && p.slug.toLowerCase() === parsed.slug.toLowerCase() })) {
+    const same = (p) =>
+      p && p.ats === parsed.ats && (parsed.ats === 'web' ? p.url === parsed.url : p.slug.toLowerCase() === parsed.slug.toLowerCase())
+    if (value.some((c) => same(parseCareersUrl(c.url)))) {
       setError('That company is already in the list.')
       return
     }
-    const fallback = parsed.slug.replace(/[-_]/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
+    const base = parsed.ats === 'web' ? parsed.slug.split('.').slice(-2, -1)[0] || parsed.slug : parsed.slug
+    const fallback = base.replace(/[-_]/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
     onChange([...value, { name: name.trim() || fallback, url: url.trim() }])
     setUrl('')
     setName('')
@@ -42,7 +50,7 @@ export default function CompanyList({ value, onChange }) {
       })}
       <div className="key-row">
         <input
-          placeholder="Careers page link, e.g. https://jobs.lever.co/company"
+          placeholder="Careers page link, e.g. https://www.odoo.com/jobs"
           value={url}
           onChange={(e) => { setUrl(e.target.value); setError('') }}
           onKeyDown={(e) => e.key === 'Enter' && add()}
@@ -54,7 +62,9 @@ export default function CompanyList({ value, onChange }) {
       </div>
       {error && <div className="field-error">{error}</div>}
       <div className="muted small">
-        Tip: open a company's "Careers" page and click a job. If the link contains greenhouse.io, lever.co, ashbyhq.com or recruitee.com, it works here.
+        Paste the page that lists a company's open jobs. Greenhouse, Lever, Ashby, Recruitee, Workable, SmartRecruiters,
+        Personio and Teamtailor are read directly. Other sites (like Odoo) are read by following the job links on the page,
+        up to 40 ads, refreshed every 12 hours.
       </div>
     </div>
   )

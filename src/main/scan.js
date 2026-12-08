@@ -31,7 +31,7 @@ async function fetchSource(source, profile, cache, now) {
   const unwrap = (r) => (Array.isArray(r) ? { jobs: r, warnings: [] } : { jobs: r.jobs, warnings: r.warnings || [] })
   let result
   if (source.perRole === false) {
-    result = unwrap(await source.search({ keys: profile.keys, profile }))
+    result = unwrap(await source.search({ keys: profile.keys, profile, cache, now }))
   } else {
     const roles = [...new Set((profile.roles.length ? profile.roles : ['developer']).map(queryForRole))]
     const results = (await Promise.all(roles.map((role) => source.search({ role, keys: profile.keys, profile })))).map(unwrap)

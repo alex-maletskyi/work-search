@@ -1,4 +1,6 @@
 const TIMEOUT_MS = 20000
+// Identify ourselves honestly; some sites refuse requests with no user agent.
+export const USER_AGENT = 'Mozilla/5.0 (compatible; WorkHunt/0.1; personal job search app)'
 
 // Turn an error response body into one short readable line. HTML error pages
 // are reduced to their <title> instead of being dumped on screen.
@@ -24,10 +26,10 @@ export class HttpError extends Error {
   }
 }
 
-export async function fetchJson(url, options = {}) {
+async function request(url, options = {}, accept) {
   const res = await fetch(url, {
     ...options,
-    headers: { Accept: 'application/json', ...(options.headers || {}) },
+    headers: { Accept: accept, 'User-Agent': USER_AGENT, ...(options.headers || {}) },
     signal: AbortSignal.timeout(TIMEOUT_MS)
   })
   if (!res.ok) {
@@ -35,5 +37,15 @@ export async function fetchJson(url, options = {}) {
     const detail = summarizeBody(body)
     throw new HttpError(res.status, res.statusText, detail === `Error ${res.status}` ? '' : detail)
   }
-  return res.json()
+  return res
+}
+
+export async function fetchJson(url, options = {}) {
+  return (await request(url, options, 'application/json')).json()
+}
+
+// Returns { text, url } where url is the final address after redirects.
+export async function fetchText(url, options = {}) {
+  const res = await request(url, options, 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8')
+  return { text: await res.text(), url: res.url || url }
 }

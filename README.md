@@ -30,7 +30,7 @@ No AI, no tokens, no scraping. It only uses official job APIs, and everything is
 | Source | Key | Notes |
 | --- | --- | --- |
 | [Jooble](https://be.jooble.org/api/about) | Free, 100 requests/day | Ask for a **Belgium** key. Aggregates Jobat, Indeed and others. Returns a short preview of each ad. |
-| **Company pages** | None | Career pages of companies you choose, read from their job platform's public feed (Greenhouse, Lever, Ashby, Recruitee). Full ad text, no limits. Starts with 6 Belgian tech companies; add more on the Profile page by pasting a careers link. |
+| **Company pages** | None | Careers pages of companies you choose. Greenhouse, Lever, Ashby, Recruitee, Workable, SmartRecruiters, Personio and Teamtailor are read through their public feeds (full text, no limits). Any other site (e.g. Odoo) is read by following the job links on the page: same site only, one level deep, max 40 ads, robots.txt respected, cached 12 hours. Uses the page's schema.org `JobPosting` data when present, otherwise its heading and main text. Pages that load jobs only with JavaScript aren't supported yet. LinkedIn, Indeed and similar boards are refused because their terms forbid it. |
 | [Arbeitnow](https://www.arbeitnow.com/blog/job-board-api) | None | EU tech jobs; only Belgian and remote ones are kept. |
 | [Remotive](https://remotive.com/remote-jobs/api) | None | Remote software jobs open to Europe. Cached for 6 hours to respect their limit of a few calls per day. Jobs credited to Remotive with a link back, as their terms ask. |
 
@@ -56,7 +56,9 @@ Data lives in one JSON file in the app's user-data folder (on Windows `%APPDATA%
 ```
 src/main/          Electron main process (Node)
   sources/         one file per job source, each returns the same job shape
-src/shared/ats.js  detects Greenhouse/Lever/Ashby/Recruitee from a careers URL
+src/shared/ats.js  detects the job platform behind a careers URL
+  sources/webpage.js  generic careers page reader (link following)
+  markup.js        small HTML/XML helpers
   language.js      English-only filter
   rank.js          location tiers and match score
   scan.js          fetch → dedupe → filter → rank → save

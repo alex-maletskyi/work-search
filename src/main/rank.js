@@ -12,7 +12,9 @@ const REMOTE = /\b(remote|work from home|wfh|anywhere|home[\s-]?based|fully dist
 export const TIERS = { brussels: 3, belgium: 2, remote: 1, other: 0 }
 
 export function locationTier(job) {
-  const loc = `${job.location || ''}`
+  // Pages without a location field (generic careers sites): look for a city
+  // near the top of the ad text instead.
+  const loc = job.location ? `${job.location}` : `${job.title || ''}\n${(job.description || '').slice(0, 1500)}`
   if (BRUSSELS.test(loc)) return 'brussels'
   if (BELGIUM.test(loc)) return 'belgium'
   if (job.remote || REMOTE.test(loc) || REMOTE.test(job.title || '')) return 'remote'
