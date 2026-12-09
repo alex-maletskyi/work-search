@@ -41,47 +41,82 @@ async function fetchSource(source, profile, cache, now) {
   return { ...result, cached: false }
 }
 
+// Where a job came from: the same title + company from the same origin is
+// two different ads (e.g. Odoo's "Full Stack Developer" in Belgium and in
+// another country), from two origins it is one ad posted twice.
+const origin = (job) => `${job.source}|${job.sourceName || ''}`
+
+// Short record of a job that didn't make it, shown under "Show filtered out".
+const dropped = (job, reason) => ({
+  id: job.id,
+  title: job.title,
+  company: job.company,
+  location: job.location,
+  sourceName: job.sourceName,
+  url: job.url,
+  reason
+})
+
 // Pure filter + rank step, separated from fetching so it can be unit tested.
 export function processJobs(rawJobs, profile, statuses = {}) {
   const stats = { fetched: rawJobs.length, duplicates: 0, language: 0, irrelevant: 0, location: 0, hidden: 0, excluded: 0, kept: 0 }
-  const hiddenKeys = new Set(
-    Object.values(statuses).filter((s) => s.status === 'hidden' && s.job).map((s) => dedupeKey(s.job))
-  )
-  // Collapse duplicates, keeping the copy with the fullest ad text
-  // (company pages beat Jooble's short previews).
-  const byKey = new Map()
+  const removed = []
+  const hiddenJobs = Object.values(statuses).filter((s) => s.status === 'hidden' && s.job).map((s) => s.job)
+  const hiddenByKey = new Map(hiddenJobs.map((j) => [dedupeKey(j), j]))
+
+  // Collapse duplicates across sources, keeping the copy with the fullest ad
+  // text (company pages beat Jooble's short previews).
+  const groups = new Map() // dedupeKey -> jobs from different origins
   const seenIds = new Set()
+  const unique = []
   for (const job of rawJobs) {
     if (!job.title || !job.url) continue
+    if (seenIds.has(job.id)) { stats.duplicates++; continue }
+    seenIds.add(job.id)
     const key = dedupeKey(job)
-    if (seenIds.has(job.id) || byKey.has(key)) {
+    const group = groups.get(key) || []
+    const twin = group.find((j) => origin(j) !== origin(job))
+    if (twin && !group.some((j) => origin(j) === origin(job))) {
       stats.duplicates++
-      const prev = byKey.get(key)
-      if (prev && (job.description || '').length > (prev.description || '').length) byKey.set(key, job)
+      const keepNew = (job.description || '').length > (twin.description || '').length
+      removed.push(dropped(keepNew ? twin : job, `Duplicate of the ${(keepNew ? job : twin).sourceName} ad`))
+      if (keepNew) unique[unique.indexOf(twin)] = job
+      group[group.indexOf(twin)] = keepNew ? job : twin
       continue
     }
-    seenIds.add(job.id)
-    byKey.set(key, job)
+    group.push(job)
+    groups.set(key, group)
+    unique.push(job)
   }
 
   const kept = []
-  for (const [key, job] of byKey) {
-    if (statuses[job.id]?.status === 'hidden' || hiddenKeys.has(key)) { stats.hidden++; continue }
+  for (const job of unique) {
+    const hiddenTwin = hiddenByKey.get(dedupeKey(job))
+    if (statuses[job.id]?.status === 'hidden' || (hiddenTwin && origin(hiddenTwin) !== origin(job))) {
+      stats.hidden++
+      removed.push(dropped(job, 'Hidden by you'))
+      continue
+    }
 
     const lang = checkLanguage(job.title, job.description)
-    if (!lang.english || lang.requiresOtherLanguage) { stats.language++; continue }
+    if (!lang.english) { stats.language++; removed.push(dropped(job, 'Not in English')); continue }
+    if (lang.requiresOtherLanguage) { stats.language++; removed.push(dropped(job, 'Needs Dutch, French or German')); continue }
 
     const scored = scoreJob(job, profile)
-    if (scored.excludedBy) { stats.excluded++; continue }
-    if (!matchesRole(job, profile.roles) && scored.matchedSkills.length < 2) { stats.irrelevant++; continue }
-    if (scored.tier === 'remote' && !profile.includeRemote) { stats.location++; continue }
-    if (scored.tier === 'other' && !profile.includeOtherCountries) { stats.location++; continue }
+    if (scored.excludedBy) { stats.excluded++; removed.push(dropped(job, `Exclude word "${scored.excludedBy}" in title`)); continue }
+    if (!matchesRole(job, profile.roles) && scored.matchedSkills.length < 2) {
+      stats.irrelevant++
+      removed.push(dropped(job, 'Off-topic: title matches none of your roles'))
+      continue
+    }
+    if (scored.tier === 'remote' && !profile.includeRemote) { stats.location++; removed.push(dropped(job, 'Remote (turned off in Profile)')); continue }
+    if (scored.tier === 'other' && !profile.includeOtherCountries) { stats.location++; removed.push(dropped(job, 'Outside Belgium')); continue }
 
     kept.push({ ...job, ...scored, languageNote: lang.otherLanguageOptional ? 'Dutch/French mentioned as a plus' : '' })
   }
   kept.sort(compareJobs)
   stats.kept = kept.length
-  return { jobs: kept, stats }
+  return { jobs: kept, stats, removed }
 }
 
 export async function runScan(store, { now = Date.now() } = {}) {
@@ -110,7 +145,7 @@ export async function runScan(store, { now = Date.now() } = {}) {
     })
   )
 
-  const { jobs, stats } = processJobs(raw, profile, statuses)
+  const { jobs, stats, removed } = processJobs(raw, profile, statuses)
   const nowIso = new Date(now).toISOString()
 
   store.update((data) => {
@@ -124,7 +159,7 @@ export async function runScan(store, { now = Date.now() } = {}) {
     for (const [id, job] of Object.entries(data.jobs)) {
       if (!data.statuses[id] && new Date(job.lastSeenAt) < cutoff) delete data.jobs[id]
     }
-    data.lastScan = { at: nowIso, stats, perSource, errors }
+    data.lastScan = { at: nowIso, stats, perSource, errors, removed }
   })
 
   return getResults(store)

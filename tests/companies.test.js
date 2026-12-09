@@ -25,7 +25,8 @@ const SITE = {
     <url><loc>https://www.odoo.com/de_DE/jobs/account-executive-123</loc></url>
     <url><loc>https://www.odoo.com/de_DE/jobs/secret-developer-1</loc></url>
     <url><loc>https://www.odoo.com/de_DE/jobs/page/2</loc></url></urlset>`,
-  'https://www.odoo.com/de_DE/jobs/full-stack-developer-559': ad('Full Stack Developer'),
+  'https://www.odoo.com/jobs/full-stack-developer-559': ad('Full Stack Developer'),
+  'https://www.odoo.com/de_DE/jobs/full-stack-developer-559': page(`<h1>Full-Stack-Entwickler</h1><p>${'Wir suchen einen Entwickler für unser Team. Sie haben Erfahrung mit der Arbeit und die Kenntnisse für die Stelle. '.repeat(4)}</p>`),
   'https://www.odoo.com/de_DE/jobs/back-end-developer-2001': ad('Back-end Developer', 'Brussels office'),
 
   // No sitemap: numbered pages /careers, /careers/page/2, /careers/page/3
@@ -106,13 +107,17 @@ describe('generic careers page reader', () => {
   it('reads job links from the sitemap, one language per ad, matching keywords only', async () => {
     const { jobs, method } = await readCareersWebsite('https://www.odoo.com/de_DE/jobs', { keywords })
     expect(method).toBe('sitemap')
+    // English version preferred even though the link was the German page;
+    // back-end only exists in German-prefixed form, so that URL is used.
     expect(jobs.map((j) => j.url).sort()).toEqual([
       'https://www.odoo.com/de_DE/jobs/back-end-developer-2001',
-      'https://www.odoo.com/de_DE/jobs/full-stack-developer-559'
+      'https://www.odoo.com/jobs/full-stack-developer-559'
     ])
+    expect(calls).not.toContain('https://www.odoo.com/de_DE/jobs/full-stack-developer-559')
     expect(calls).not.toContain('https://www.odoo.com/de_DE/jobs/account-executive-123') // no keyword
     expect(calls).not.toContain('https://www.odoo.com/de_DE/jobs/secret-developer-1') // robots.txt
     expect(calls.filter((c) => c.includes('full-stack-developer-559'))).toHaveLength(1) // one language
+    expect(jobs.find((j) => j.title === 'Full Stack Developer')).toBeTruthy()
     expect(jobs.find((j) => j.title === 'Full Stack Developer').description).not.toContain('Footer')
   })
 
@@ -122,6 +127,14 @@ describe('generic careers page reader', () => {
     expect(jobs.map((j) => j.title).sort()).toEqual(['Frontend Developer', 'React Developer'])
     expect(calls).toContain('https://paged.example/careers/page/3')
     expect(calls).not.toContain('https://paged.example/careers/hr-manager')
+  })
+
+  it('starts from the English careers page when given a language-prefixed link', async () => {
+    SITE['https://paged.example/de/careers'] = page('<a href="/de/careers/frontend-entwickler">Frontend Entwickler</a>')
+    const { jobs } = await readCareersWebsite('https://paged.example/de/careers', { keywords })
+    expect(calls).toContain('https://paged.example/careers')
+    expect(calls).not.toContain('https://paged.example/de/careers')
+    expect(jobs.map((j) => j.title).sort()).toEqual(['Frontend Developer', 'React Developer'])
   })
 
   it('stops after 10 list pages', async () => {
@@ -176,6 +189,7 @@ describe('generic careers page reader', () => {
     const again = await run([{ name: 'Odoo', url: 'https://www.odoo.com/de_DE/jobs' }], cache)
     expect(calls.length).toBe(before)
     expect(again.jobs.length).toBe(2)
+    expect(again.jobs.every((j) => j.url && j.title)).toBe(true)
   })
 })
 

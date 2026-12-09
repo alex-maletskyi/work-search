@@ -1,6 +1,8 @@
 const TIMEOUT_MS = 20000
 // Identify ourselves honestly; some sites refuse requests with no user agent.
 export const USER_AGENT = 'Mozilla/5.0 (compatible; WorkHunt/0.1; personal job search app)'
+// Ask every site for English, so language redirects (e.g. to /de_DE/) don't happen.
+export const ACCEPT_LANGUAGE = 'en-GB,en;q=0.9'
 
 // Turn an error response body into one short readable line. HTML error pages
 // are reduced to their <title> instead of being dumped on screen.
@@ -29,7 +31,7 @@ export class HttpError extends Error {
 async function request(url, options = {}, accept) {
   const res = await fetch(url, {
     ...options,
-    headers: { Accept: accept, 'User-Agent': USER_AGENT, ...(options.headers || {}) },
+    headers: { Accept: accept, 'Accept-Language': ACCEPT_LANGUAGE, 'User-Agent': USER_AGENT, ...(options.headers || {}) },
     signal: AbortSignal.timeout(TIMEOUT_MS)
   })
   if (!res.ok) {

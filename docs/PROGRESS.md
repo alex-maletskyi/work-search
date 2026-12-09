@@ -9,10 +9,12 @@ _Last updated: 9 Dec 2026_
 - **Sources**: Jooble (Belgian key), Company pages, Arbeitnow, Remotive.
 - **Company pages**: Greenhouse, Lever, Ashby, Recruitee, Workable, SmartRecruiters, Personio, Teamtailor. Any other site via the website reader.
 - **Website reader**: sitemap.xml → careers page + next pages (max 10) → hidden browser window for JavaScript sites. Opens only ad links matching your keywords. robots.txt wildcard bug fixed.
-- **Fixes**: Electron install on npm 12, 0 audit warnings, Jooble 403, Add buttons for tags, exclude words remove jobs by title.
+- **Search page**: counts and header follow your filters ("showing 6 of 39"). "Show filtered out" lists every dropped job with the reason.
+- **English versions**: the app asks every site for English and prefers English versions of ads (e.g. `/jobs/x` over `/de_DE/jobs/x`).
+- **Fixes**: Electron install on npm 12, 0 audit warnings, Jooble 403, Add buttons for tags, exclude words remove jobs by title, same-title ads from one company no longer merged.
 
 ## In progress
-- Website reader: waiting for a real test on odoo.com.
+- Check that Odoo's Belgian Full Stack Developer role now shows up.
 
 ## Next
 - Keyword search in the Search tab (to discuss in detail).

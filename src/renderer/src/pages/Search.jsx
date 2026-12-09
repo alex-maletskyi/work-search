@@ -10,6 +10,10 @@ const TIER_FILTERS = [
   { id: 'remote', label: 'Remote' }
 ]
 
+// Group detailed reasons ("Exclude word \"senior\" in title") for the dropdown.
+const reasonGroup = (reason) =>
+  reason.startsWith('Exclude word') ? 'Exclude word in title' : reason.startsWith('Duplicate') ? 'Duplicate' : reason
+
 const SOURCE_STATUS = {
   ok: (s) => `${s.count} found`,
   cached: (s) => `${s.count} (cached)`,
@@ -24,6 +28,8 @@ export default function Search({ profile, onTrackerChange, goToProfile }) {
   const [error, setError] = useState('')
   const [selectedId, setSelectedId] = useState(null)
   const [filters, setFilters] = useState({ text: '', tier: 'all', minScore: 0, onlyNew: false, hideTracked: false })
+  const [showRemoved, setShowRemoved] = useState(false)
+  const [removedReason, setRemovedReason] = useState('all')
 
   useEffect(() => {
     window.api.getResults().then(setResults)
@@ -42,11 +48,11 @@ export default function Search({ profile, onTrackerChange, goToProfile }) {
     }
   }
 
-  const visible = useMemo(() => {
+  // Every filter except the location tabs; the tabs' counts are based on this.
+  const filtered = useMemo(() => {
     const text = filters.text.trim().toLowerCase()
     return results.jobs.filter(
       (j) =>
-        (filters.tier === 'all' || j.tier === filters.tier) &&
         j.score >= filters.minScore &&
         (!filters.onlyNew || j.isNew) &&
         (!filters.hideTracked || j.status === 'new') &&
@@ -54,11 +60,32 @@ export default function Search({ profile, onTrackerChange, goToProfile }) {
     )
   }, [results.jobs, filters])
 
+  const visible = useMemo(
+    () => filtered.filter((j) => filters.tier === 'all' || j.tier === filters.tier),
+    [filtered, filters.tier]
+  )
+
   const tierCounts = useMemo(() => {
-    const c = { all: results.jobs.length }
-    for (const j of results.jobs) c[j.tier] = (c[j.tier] || 0) + 1
+    const c = { all: filtered.length }
+    for (const j of filtered) c[j.tier] = (c[j.tier] || 0) + 1
     return c
-  }, [results.jobs])
+  }, [filtered])
+
+  // Jobs the last scan dropped, with the reason, for "Show filtered out".
+  const removed = results.lastScan?.removed || []
+  const removedReasons = useMemo(() => {
+    const c = {}
+    for (const r of removed) c[reasonGroup(r.reason)] = (c[reasonGroup(r.reason)] || 0) + 1
+    return Object.entries(c).sort((a, b) => b[1] - a[1])
+  }, [removed])
+  const removedVisible = useMemo(() => {
+    const text = filters.text.trim().toLowerCase()
+    return removed.filter(
+      (r) =>
+        (removedReason === 'all' || reasonGroup(r.reason) === removedReason) &&
+        (!text || `${r.title} ${r.company} ${r.location}`.toLowerCase().includes(text))
+    )
+  }, [removed, removedReason, filters.text])
 
   const selected = results.jobs.find((j) => j.id === selectedId)
 
@@ -86,7 +113,11 @@ export default function Search({ profile, onTrackerChange, goToProfile }) {
             <h1>Search</h1>
             <div className="muted small">
               {last
-                ? `Last scan ${timeAgo(last.at)} at ${new Date(last.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })} · ${last.stats.kept} matches from ${last.stats.fetched} ads`
+                ? `Last scan ${timeAgo(last.at)} at ${new Date(last.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })} · ${
+                    visible.length === results.jobs.length
+                      ? `${results.jobs.length} matches`
+                      : `showing ${visible.length} of ${results.jobs.length} matches`
+                  } from ${last.stats.fetched} ads`
                 : 'No scan yet'}
             </div>
           </div>
@@ -120,6 +151,11 @@ export default function Search({ profile, onTrackerChange, goToProfile }) {
               Filtered out: {last.stats.language} non-English, {last.stats.irrelevant} off-topic, {last.stats.location} location,{' '}
               {last.stats.excluded ?? 0} excluded, {last.stats.hidden} hidden, {last.stats.duplicates} duplicates
             </span>
+            {removed.length > 0 && (
+              <button className={`btn small-btn ${showRemoved ? 'active' : ''}`} onClick={() => setShowRemoved((v) => !v)}>
+                {showRemoved ? 'Back to matches' : `Show filtered out (${removed.length})`}
+              </button>
+            )}
           </div>
         )}
 
@@ -162,7 +198,39 @@ export default function Search({ profile, onTrackerChange, goToProfile }) {
           </label>
         </div>
 
-        <div className="job-list">
+        {showRemoved && (
+          <div className="removed-panel">
+            <div className="removed-head">
+              <strong>Filtered out in the last scan</strong>
+              <select value={removedReason} onChange={(e) => setRemovedReason(e.target.value)}>
+                <option value="all">All reasons ({removed.length})</option>
+                {removedReasons.map(([reason, n]) => (
+                  <option key={reason} value={reason}>
+                    {reason} ({n})
+                  </option>
+                ))}
+              </select>
+              <span className="muted small">The filter box above works here too.</span>
+            </div>
+            {removedVisible.slice(0, 300).map((r) => (
+              <div key={`${r.id}-${r.reason}`} className="removed-row">
+                <div className="removed-info">
+                  <div className="job-title small-title">{r.title}</div>
+                  <div className="muted small">
+                    {r.company || 'Unknown company'} · {r.location || 'no location'} · {r.sourceName}
+                  </div>
+                </div>
+                <span className="chip reason">{r.reason}</span>
+                <button className="btn" onClick={() => window.api.openExternal(r.url)}>
+                  Open ↗
+                </button>
+              </div>
+            ))}
+            {!removedVisible.length && <div className="empty">Nothing filtered out matches.</div>}
+          </div>
+        )}
+
+        <div className="job-list" style={showRemoved ? { display: 'none' } : undefined}>
           {visible.map((job) => (
             <JobCard key={job.id} job={job} selected={job.id === selectedId} onSelect={() => setSelectedId(job.id)} />
           ))}

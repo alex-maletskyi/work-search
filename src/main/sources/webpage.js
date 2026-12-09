@@ -85,18 +85,49 @@ function isJobUrl(u, base) {
   return underCareersPage || JOB_PATH.test(bare)
 }
 
-// Collapse the same ad in several languages (/de_DE/jobs/x, /fr_BE/jobs/x),
-// preferring the careers page's own language.
+const isEnglishLocale = (loc) => /^en([_-]|$)/i.test(loc)
+
+// Collapse the same ad in several languages (/de_DE/jobs/x, /fr_BE/jobs/x).
+// The app is English-only, so prefer: English locale > no locale (usually the
+// site's default) > the careers link's own locale > anything else.
 function dedupeByLocale(urls, base) {
-  const want = localeOf(base.pathname)
+  const own = localeOf(base.pathname)
+  const score = (x) => {
+    const loc = localeOf(x.pathname)
+    if (isEnglishLocale(loc)) return 3
+    if (!loc) return 2
+    return loc === own ? 1 : 0
+  }
   const best = new Map()
   for (const u of urls) {
     const key = stripLocale(u.pathname.replace(/\/$/, ''))
     const prev = best.get(key)
-    const score = (x) => (localeOf(x.pathname) === want ? 2 : localeOf(x.pathname) ? 0 : 1)
     if (!prev || score(u) > score(prev)) best.set(key, u)
   }
   return [...best.values()]
+}
+
+// "/de_DE/jobs/x" -> try "/jobs/x" first (most sites serve their default,
+// often English, version without a language prefix), then the original.
+export function englishFirst(url) {
+  const u = new URL(url)
+  const loc = localeOf(u.pathname)
+  if (!loc || isEnglishLocale(loc)) return [u.toString()]
+  const plain = new URL(u)
+  plain.pathname = stripLocale(u.pathname) || '/'
+  return [plain.toString(), u.toString()]
+}
+
+async function getFirst(urls, getHtml) {
+  let lastErr
+  for (const u of urls) {
+    try {
+      return await getHtml(u)
+    } catch (err) {
+      lastErr = err
+    }
+  }
+  throw lastErr
 }
 
 export function findJobLinks(html, pageUrl, keywords = null) {
@@ -185,7 +216,7 @@ async function linksFromPages(startUrl, keywords, getHtml) {
     visited.add(pageUrl)
     let page
     try {
-      page = await getHtml(pageUrl)
+      page = visited.size === 1 ? await getFirst(englishFirst(pageUrl), getHtml) : await getHtml(pageUrl)
     } catch (err) {
       if (visited.size === 1) throw err
       continue
@@ -276,11 +307,11 @@ export async function readCareersWebsite(careersUrl, { cache = {}, now = Date.no
     targets.filter((u) => !known.has(u)),
     rendered ? 2 : CONCURRENCY,
     async (u) => {
-      const { text, url } = await getHtml(u)
+      const { text, url } = await getFirst(englishFirst(u), getHtml)
       const read = readJobPage(text, url)
       // An ad page can be empty in plain HTML and filled in by JavaScript.
       if (!read.length && !rendered && renderPage) {
-        const page = await renderPage(u)
+        const page = await getFirst(englishFirst(u), renderPage)
         return readJobPage(page.text, page.url)
       }
       return read

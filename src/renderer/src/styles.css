@@ -150,3 +150,13 @@ input, select { font: inherit; color: inherit; }
 .small-x { font-size: 18px; }
 .key-row input.company-name { flex: 0 0 170px; }
 .field-error { color: var(--red); font-size: 12px; margin: 2px 0 6px; }
+
+/* Filtered-out list */
+.small-btn { padding: 2px 10px; font-size: 12px; }
+.removed-panel { display: flex; flex-direction: column; gap: 6px; }
+.removed-head { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
+.removed-head select { padding: 5px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); }
+.removed-row { display: flex; align-items: center; gap: 10px; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 12px; }
+.removed-info { flex: 1; min-width: 0; }
+.small-title { font-size: 14px; }
+.chip.reason { background: var(--amber-soft); color: #7a4f0e; white-space: nowrap; }

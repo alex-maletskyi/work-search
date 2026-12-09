@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { createStore, DEFAULT_PROFILE } from '../src/main/store.js'
 import { createHandlers } from '../src/main/ipc.js'
-import { queryForRole } from '../src/main/scan.js'
+import { queryForRole, processJobs } from '../src/main/scan.js'
 import { installFetchMock, testCompanies } from './fixtures.js'
 
 let store, api, calls
@@ -69,6 +69,32 @@ describe('scan', () => {
     const after = await api['jobs:scan']()
     expect(after.jobs.some((j) => /senior/i.test(j.title))).toBe(false)
     expect(after.lastScan.stats.excluded).toBe(1)
+  })
+
+  it('keeps two ads with the same title from the same company site, merges the same ad from two sources', () => {
+    const base = { company: 'Odoo', description: 'You will build our apps with JavaScript and React in the team.', postedAt: null }
+    const raw = [
+      { ...base, id: 'web:odoo:559', source: 'companies', sourceName: 'Odoo', title: 'Full Stack Developer', location: 'Grand-Rosière, Belgium', url: 'https://www.odoo.com/jobs/full-stack-developer-559' },
+      { ...base, id: 'web:odoo:698', source: 'companies', sourceName: 'Odoo', title: 'Fullstack Developer', location: 'Hong Kong', url: 'https://www.odoo.com/jobs/fullstack-developer-698', description: base.description + ' Longer text for the Hong Kong one.' },
+      { ...base, id: 'jooble:1', source: 'jooble', sourceName: 'Jooble (indeed)', title: 'Full Stack Developer', location: 'Belgium', url: 'https://jooble.org/desc/1', description: 'short' }
+    ]
+    const { jobs, stats, removed } = processJobs(raw, { ...DEFAULT_PROFILE, skills: ['JavaScript', 'React'] })
+    expect(jobs.map((j) => j.id)).toEqual(['web:odoo:559'])
+    expect(stats.duplicates).toBe(1)
+    expect(removed).toContainEqual(expect.objectContaining({ id: 'jooble:1', reason: 'Duplicate of the Odoo ad' }))
+    expect(removed).toContainEqual(expect.objectContaining({ id: 'web:odoo:698', reason: 'Outside Belgium' }))
+  })
+
+  it('records why each job was filtered out', async () => {
+    const { lastScan } = await api['jobs:scan']()
+    const reasons = Object.fromEntries(lastScan.removed.map((r) => [r.title, r.reason]))
+    expect(reasons['Frontend ontwikkelaar']).toBe('Not in English')
+    expect(reasons['Front-end Developer']).toBe('Needs Dutch, French or German')
+    expect(reasons['Accountant']).toMatch(/^Off-topic/)
+    // Everything fetched is either shown or explained, except exact repeats
+    // (Jooble returns the same 3 ads for both role searches).
+    expect(lastScan.removed.length + lastScan.stats.kept + 3).toBe(lastScan.stats.fetched)
+    expect(lastScan.removed.every((r) => r.reason && r.title && r.url)).toBe(true)
   })
 
   it('never shows hidden jobs again, even from another source', async () => {

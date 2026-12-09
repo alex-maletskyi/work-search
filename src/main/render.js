@@ -1,5 +1,5 @@
 import { BrowserWindow, session } from 'electron'
-import { USER_AGENT } from './sources/http.js'
+import { USER_AGENT, ACCEPT_LANGUAGE } from './sources/http.js'
 
 // Opens a page in an invisible window so its JavaScript runs (like in
 // Chrome), then returns the finished HTML. Used only as a fallback for
@@ -19,6 +19,7 @@ function getSession() {
   if (readerSession) return readerSession
   // Separate in-memory session: no cookies shared with the app, nothing saved.
   readerSession = session.fromPartition('job-reader')
+  readerSession.setUserAgent(USER_AGENT, ACCEPT_LANGUAGE)
   readerSession.setPermissionRequestHandler((_wc, _perm, cb) => cb(false))
   readerSession.on('will-download', (event) => event.preventDefault())
   return readerSession
@@ -36,7 +37,7 @@ export async function renderPage(url) {
   win.webContents.setAudioMuted(true)
   try {
     await Promise.race([
-      win.loadURL(url, { userAgent: USER_AGENT }),
+      win.loadURL(url, { userAgent: USER_AGENT, extraHeaders: `Accept-Language: ${ACCEPT_LANGUAGE}\n` }),
       new Promise((_, reject) => setTimeout(() => reject(new Error('page took too long to load')), TIMEOUT_MS))
     ])
     await new Promise((r) => setTimeout(r, SETTLE_MS))
