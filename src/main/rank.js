@@ -22,7 +22,7 @@ export function locationTier(job) {
 }
 
 // Strip seniority/generic words so "Junior Front-End Developer" -> ["frontend"].
-function roleCore(role) {
+export function roleCore(role) {
   return normalize(role)
     .replace(/\b(junior|jr|senior|medior|mid|entry|level|graduate|developer|engineer|dev|programmer|m\/f\/x|m\/f|h\/f)\b/g, ' ')
     .split(/[^a-z0-9+#]+/)

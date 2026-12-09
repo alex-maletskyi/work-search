@@ -2,6 +2,8 @@ import { app, BrowserWindow, ipcMain, shell } from 'electron'
 import { join } from 'node:path'
 import { createStore } from './store.js'
 import { createHandlers } from './ipc.js'
+import { setPageRenderer } from './sources/webpage.js'
+import { renderPage } from './render.js'
 
 function isSafeUrl(url) {
   try {
@@ -38,6 +40,7 @@ function createWindow() {
 
 app.whenReady().then(() => {
   const store = createStore(app.getPath('userData'))
+  setPageRenderer(renderPage)
   const handlers = createHandlers(store)
   for (const [channel, fn] of Object.entries(handlers)) {
     ipcMain.handle(channel, (_event, arg) => fn(arg))

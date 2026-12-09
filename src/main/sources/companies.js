@@ -2,7 +2,7 @@ import { fetchJson, fetchText } from './http.js'
 import { stripHtml, decodeEntities } from '../text.js'
 import { xmlBlocks, xmlText } from '../markup.js'
 import { parseCareersUrl, feedUrls } from '../../shared/ats.js'
-import { readCareersWebsite, mapLimit } from './webpage.js'
+import { readCareersWebsite, mapLimit, linkKeywords } from './webpage.js'
 
 // Pulls jobs straight from company career pages. Known job platforms are read
 // through their public feeds (fast, full text); any other site goes through
@@ -183,7 +183,7 @@ export const companies = {
 
   async search({ profile, cache = {}, now }) {
     const list = profile.companies || []
-    const ctx = { cache: (cache.webpages ||= {}), now }
+    const ctx = { cache: (cache.webpages ||= {}), now, keywords: linkKeywords(profile) }
     const results = await mapLimit(list, 6, (c) => fetchCompany(c, ctx))
     const warnings = []
     const jobs = []

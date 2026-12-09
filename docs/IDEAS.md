@@ -8,8 +8,9 @@
 - **No anti-bot bypass tools** (e.g. Scrapling): getting around a site's bot protection breaks its rules.
 - **Profile saves with the button** (no autosave).
 - **Exclude words** remove a job only when the word is in the title.
+- **Website reader built ourselves**, not with Crawlee: small need, no extra packages, Electron already has a browser.
 - **Working rule**: every code change is confirmed with Alex first.
 
 ## Open
-- **Website reader upgrade**: fix robots.txt bug, follow page 2, 3…, read sitemap.xml, hidden browser window for JavaScript pages. Build it ourselves or use Crawlee.
+- **Keyword search in the Search tab**: search by any keyword or title (e.g. "business"), separate from profile matches. Details to discuss.
 - **AI page reading as a last fallback**: parked, conflicts with the no-AI rule.

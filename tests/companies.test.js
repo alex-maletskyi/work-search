@@ -1,32 +1,41 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import { companies } from '../src/main/sources/companies.js'
-import { findJobLinks } from '../src/main/sources/webpage.js'
+import { readCareersWebsite, linkKeywords, setPageRenderer } from '../src/main/sources/webpage.js'
+import { parseRobots } from '../src/main/robots.js'
 
 // --- sample pages -----------------------------------------------------------
 
-const page = (body, head = '') => `<!DOCTYPE html><html><head><title>Odoo</title>${head}</head><body><header><nav><a href="/jobs/menu-link">x</a></nav></header><main>${body}</main><footer>Footer</footer></body></html>`
-const longText = (lang = 'en') =>
+const page = (body, head = '') => `<!DOCTYPE html><html><head><title>Careers</title>${head}</head><body><header><nav><a href="/about">About</a></nav></header><main>${body}</main><footer>Footer</footer></body></html>`
+const adText = (lang = 'en') =>
   lang === 'en'
     ? 'You will join the team and work with JavaScript, Python and the Odoo framework. We are looking for a junior developer who wants to learn. The team works in English and you will have a mentor. '.repeat(3)
     : 'Wij zoeken een ontwikkelaar voor ons team. Je hebt ervaring met de tools en je bent een teamspeler in het bedrijf. '.repeat(4)
+const ad = (title, place = 'Grand-Rosière, Belgium') => page(`<h1>${title}</h1><p>${place}</p><p>${adText()}</p>`)
 
 const SITE = {
-  'https://www.odoo.com/jobs': page(`
-    <h1>Jobs</h1>
-    <a href="/jobs/full-stack-developer-559">Full Stack Developer</a>
-    <a href="https://www.odoo.com/jobs/back-end-developer-2001#top">Back-end Developer</a>
-    <a href="/jobs/ontwikkelaar-77">Ontwikkelaar</a>
-    <a href="/jobs?country_id=20">Belgium</a>
-    <a href="/jobs/page/2">Next</a>
-    <a href="/jobs/secret-1">hidden by robots</a>
-    <a href="/contactus">Contact</a>
-    <a href="https://other.example/jobs/x">elsewhere</a>
-    <a href="mailto:jobs@odoo.com">mail</a>`),
-  'https://www.odoo.com/robots.txt': 'User-agent: *\nDisallow: /jobs/secret\n',
-  'https://www.odoo.com/jobs/full-stack-developer-559': page(`<h1>Full Stack Developer</h1><p>Rue des Bourlottes 9, 1367 Grand-Rosière, Belgium</p><p>${longText()}</p>`),
-  'https://www.odoo.com/jobs/back-end-developer-2001': page(`<h1>Back-end Developer</h1><p>Brussels office</p><p>${longText()}</p>`),
-  'https://www.odoo.com/jobs/ontwikkelaar-77': page(`<h1>Ontwikkelaar</h1><p>${longText('nl')}</p>`),
+  // Odoo-style: sitemap index -> job sitemap with the same ad in several languages
+  'https://www.odoo.com/robots.txt': 'User-agent: *\nDisallow: /*?*\nDisallow: /*/jobs/secret\nSitemap: https://www.odoo.com/sitemap.xml\n',
+  'https://www.odoo.com/sitemap.xml': '<?xml version="1.0"?><sitemapindex><sitemap><loc>https://www.odoo.com/sitemap-pages.xml</loc></sitemap><sitemap><loc>https://www.odoo.com/sitemap-jobs.xml</loc></sitemap></sitemapindex>',
+  'https://www.odoo.com/sitemap-pages.xml': '<urlset><url><loc>https://www.odoo.com/pricing</loc></url></urlset>',
+  'https://www.odoo.com/sitemap-jobs.xml': `<urlset>
+    <url><loc>https://www.odoo.com/jobs/full-stack-developer-559</loc></url>
+    <url><loc>https://www.odoo.com/de_DE/jobs/full-stack-developer-559</loc></url>
+    <url><loc>https://www.odoo.com/fr_BE/jobs/full-stack-developer-559</loc></url>
+    <url><loc>https://www.odoo.com/de_DE/jobs/back-end-developer-2001</loc></url>
+    <url><loc>https://www.odoo.com/de_DE/jobs/account-executive-123</loc></url>
+    <url><loc>https://www.odoo.com/de_DE/jobs/secret-developer-1</loc></url>
+    <url><loc>https://www.odoo.com/de_DE/jobs/page/2</loc></url></urlset>`,
+  'https://www.odoo.com/de_DE/jobs/full-stack-developer-559': ad('Full Stack Developer'),
+  'https://www.odoo.com/de_DE/jobs/back-end-developer-2001': ad('Back-end Developer', 'Brussels office'),
 
+  // No sitemap: numbered pages /careers, /careers/page/2, /careers/page/3
+  'https://paged.example/careers': page('<a href="/careers/frontend-developer">Frontend Developer</a><a href="/careers/hr-manager">HR Manager</a><a href="/careers/page/2">2</a><a href="/careers/page/3">3</a>'),
+  'https://paged.example/careers/page/2': page('<a href="/careers/r-and-d-42">React Developer</a><a href="/careers/page/3">3</a>'),
+  'https://paged.example/careers/page/3': page('<a href="/careers/sales-lead">Sales lead</a>'),
+  'https://paged.example/careers/frontend-developer': ad('Frontend Developer', 'Brussels'),
+  'https://paged.example/careers/r-and-d-42': ad('React Developer', 'Ghent'),
+
+  // Structured data on the ad page
   'https://acme.example/careers': page('<a href="/careers/frontend-developer">Frontend</a>'),
   'https://acme.example/careers/frontend-developer': page(
     '<h1>ignored when structured data exists</h1>',
@@ -40,7 +49,16 @@ const SITE = {
     })}</script>`
   ),
 
+  // Jobs only appear after JavaScript runs
   'https://spa.example/careers': '<!DOCTYPE html><html><head><title>Careers</title></head><body><div id="root"></div><script src="/app.js"></script></body></html>',
+  'https://spa.example/careers/web-developer-7': ad('Web Developer', 'Leuven'),
+
+  // Only non-tech jobs
+  'https://sales.example/jobs': page('<a href="/jobs/account-manager">Account Manager</a>'),
+
+  // robots.txt blocks the careers page
+  'https://private.example/robots.txt': 'User-agent: *\nDisallow: /careers\n',
+  'https://private.example/careers': page('<a href="/careers/developer">Developer</a>'),
 
   'https://www.workable.com/api/accounts/acme?details=true': JSON.stringify({ name: 'Acme', jobs: [
     { title: 'Junior React Developer', shortcode: 'AB12', url: 'https://apply.workable.com/acme/j/AB12/', city: 'Brussels', country: 'Belgium', telecommuting: false, published_on: '2026-12-02', description: '<p>React and JavaScript.</p>' }] }),
@@ -69,50 +87,95 @@ beforeEach(() => {
 
 const run = (list, cache = {}) => companies.search({ profile: { companies: list }, cache, now: Date.now() })
 
+describe('robots.txt', () => {
+  it('handles wildcards, Allow rules and the longest match', () => {
+    const r = parseRobots('User-agent: *\nDisallow: /*?*\nDisallow: /jobs/\nAllow: /jobs/open/\nDisallow: /*.pdf$\nSitemap: https://x.example/s.xml')
+    expect(r.allowed('/careers/developer')).toBe(true) // the old bug blocked everything here
+    expect(r.allowed('/careers?page=2')).toBe(false)
+    expect(r.allowed('/jobs/closed/1')).toBe(false)
+    expect(r.allowed('/jobs/open/1')).toBe(true)
+    expect(r.allowed('/files/a.pdf')).toBe(false)
+    expect(r.allowed('/files/a.pdf.html')).toBe(true)
+    expect(r.sitemaps).toEqual(['https://x.example/s.xml'])
+  })
+})
+
 describe('generic careers page reader', () => {
-  it('finds job links on the same site only, skipping filters, paging and menus', () => {
-    const found = findJobLinks(SITE['https://www.odoo.com/jobs'], 'https://www.odoo.com/jobs')
-    expect(found).toEqual([
-      'https://www.odoo.com/jobs/menu-link',
-      'https://www.odoo.com/jobs/full-stack-developer-559',
-      'https://www.odoo.com/jobs/back-end-developer-2001',
-      'https://www.odoo.com/jobs/ontwikkelaar-77',
-      'https://www.odoo.com/jobs/secret-1'
+  const keywords = linkKeywords({ roles: ['Front-end Developer'], skills: ['React'] })
+
+  it('reads job links from the sitemap, one language per ad, matching keywords only', async () => {
+    const { jobs, method } = await readCareersWebsite('https://www.odoo.com/de_DE/jobs', { keywords })
+    expect(method).toBe('sitemap')
+    expect(jobs.map((j) => j.url).sort()).toEqual([
+      'https://www.odoo.com/de_DE/jobs/back-end-developer-2001',
+      'https://www.odoo.com/de_DE/jobs/full-stack-developer-559'
     ])
+    expect(calls).not.toContain('https://www.odoo.com/de_DE/jobs/account-executive-123') // no keyword
+    expect(calls).not.toContain('https://www.odoo.com/de_DE/jobs/secret-developer-1') // robots.txt
+    expect(calls.filter((c) => c.includes('full-stack-developer-559'))).toHaveLength(1) // one language
+    expect(jobs.find((j) => j.title === 'Full Stack Developer').description).not.toContain('Footer')
   })
 
-  it('reads an Odoo-style site without structured data', async () => {
-    const { jobs, warnings } = await run([{ name: 'Odoo', url: 'https://www.odoo.com/jobs' }])
-    expect(warnings).toEqual([])
-    const fs = jobs.find((j) => j.title === 'Full Stack Developer')
-    expect(fs).toMatchObject({ company: 'Odoo', url: 'https://www.odoo.com/jobs/full-stack-developer-559' })
-    expect(fs.description).toContain('Grand-Rosière, Belgium')
-    expect(fs.description).not.toContain('Footer')
-    // robots.txt is respected
-    expect(calls).not.toContain('https://www.odoo.com/jobs/secret-1')
-    // the "menu-link" page 404s and is simply skipped
-    expect(jobs.map((j) => j.title).sort()).toEqual(['Back-end Developer', 'Full Stack Developer', 'Ontwikkelaar'])
+  it('follows page 2, 3... when there is no sitemap', async () => {
+    const { jobs, method } = await readCareersWebsite('https://paged.example/careers', { keywords })
+    expect(method).toBe('pages')
+    expect(jobs.map((j) => j.title).sort()).toEqual(['Frontend Developer', 'React Developer'])
+    expect(calls).toContain('https://paged.example/careers/page/3')
+    expect(calls).not.toContain('https://paged.example/careers/hr-manager')
+  })
+
+  it('stops after 10 list pages', async () => {
+    for (let i = 1; i <= 14; i++) {
+      const path = i === 1 ? '/careers' : `/careers/page/${i}`
+      SITE[`https://many.example${path}`] = page(`<a href="/careers/developer-${i}">Developer ${i}</a><a href="/careers/page/${i + 1}">next</a>`)
+    }
+    const { linksFound } = await readCareersWebsite('https://many.example/careers', { keywords })
+    expect(linksFound).toBe(10)
+    expect(calls).not.toContain('https://many.example/careers/page/11')
   })
 
   it('prefers structured JobPosting data when the page has it', async () => {
-    const { jobs } = await run([{ name: 'Acme', url: 'https://acme.example/careers' }])
+    const { jobs } = await readCareersWebsite('https://acme.example/careers', { keywords })
     expect(jobs).toHaveLength(1)
     expect(jobs[0]).toMatchObject({ title: 'Junior Frontend Developer', location: 'Brussels, BE', postedAt: '2026-12-01' })
     expect(jobs[0].description).toBe('React and TypeScript in an English-speaking team.')
   })
 
-  it('explains when a page loads its jobs with JavaScript', async () => {
-    const { warnings } = await run([{ name: 'Acme', url: 'https://acme.example/careers' }, { name: 'SPA', url: 'https://spa.example/careers' }])
-    expect(warnings[0]).toMatch(/^SPA: no job links found .*JavaScript/)
+  it('opens JavaScript sites in the hidden browser window', async () => {
+    const rendered = []
+    setPageRenderer(async (url) => {
+      rendered.push(url)
+      if (url === 'https://spa.example/careers') return { text: page('<a href="/careers/web-developer-7">Web Developer</a>'), url }
+      return { text: SITE[url], url }
+    })
+    try {
+      const { jobs, method } = await readCareersWebsite('https://spa.example/careers', { keywords })
+      expect(method).toBe('browser')
+      expect(jobs.map((j) => j.title)).toEqual(['Web Developer'])
+      expect(rendered).toEqual(['https://spa.example/careers', 'https://spa.example/careers/web-developer-7'])
+    } finally {
+      setPageRenderer(null)
+    }
+  })
+
+  it('explains what went wrong', async () => {
+    await expect(readCareersWebsite('https://spa.example/careers', { keywords })).rejects.toThrow(/no job links found .*JavaScript/)
+    await expect(readCareersWebsite('https://private.example/careers', { keywords })).rejects.toThrow(/robots\.txt/)
+  })
+
+  it('returns nothing, without an error, when no job matches your keywords', async () => {
+    const r = await readCareersWebsite('https://sales.example/jobs', { keywords })
+    expect(r.jobs).toEqual([])
+    expect(r.linksFound).toBe(1)
   })
 
   it('caches website results for 12 hours', async () => {
     const cache = {}
-    await run([{ name: 'Odoo', url: 'https://www.odoo.com/jobs' }], cache)
+    await run([{ name: 'Odoo', url: 'https://www.odoo.com/de_DE/jobs' }], cache)
     const before = calls.length
-    const again = await run([{ name: 'Odoo', url: 'https://www.odoo.com/jobs' }], cache)
+    const again = await run([{ name: 'Odoo', url: 'https://www.odoo.com/de_DE/jobs' }], cache)
     expect(calls.length).toBe(before)
-    expect(again.jobs.length).toBe(3)
+    expect(again.jobs.length).toBe(2)
   })
 })
 

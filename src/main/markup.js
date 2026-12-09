@@ -69,15 +69,40 @@ export function jsonLdLocation(posting) {
   return [...new Set(parts.filter(Boolean))].join(' / ')
 }
 
-// All <a href> links of a page, resolved to absolute URLs.
+// All <a href> links of a page as { url, text }, resolved to absolute URLs.
+// Also picks up <link rel="next"> so pagination can be followed.
 export function links(html, baseUrl) {
   const out = []
-  for (const [, href] of html.matchAll(/<a\b[^>]*\bhref\s*=\s*["']([^"'#][^"']*)["']/gi)) {
+  // Ignore markup inside scripts/templates: it isn't on the page (yet).
+  html = String(html).replace(/<(script|template|noscript)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ')
+  for (const [, attrs, inner] of html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)) {
+    const href = attrs.match(/\bhref\s*=\s*["']([^"'#][^"']*)["']/i)?.[1]
+    if (!href) continue
     try {
-      out.push(new URL(decodeEntities(href), baseUrl))
+      out.push({
+        url: new URL(decodeEntities(href), baseUrl),
+        text: stripHtml(decodeEntities(inner)).replace(/\s+/g, ' ').trim(),
+        rel: attrs.match(/\brel\s*=\s*["']([^"']+)["']/i)?.[1] || ''
+      })
     } catch {
       // skip malformed links
     }
   }
+  for (const [tag] of html.matchAll(/<link\b[^>]*>/gi)) {
+    if (!/\brel\s*=\s*["']next["']/i.test(tag)) continue
+    const href = tag.match(/\bhref\s*=\s*["']([^"']+)["']/i)?.[1]
+    try {
+      if (href) out.push({ url: new URL(decodeEntities(href), baseUrl), text: '', rel: 'next' })
+    } catch {
+      // ignore
+    }
+  }
   return out
+}
+
+// <loc> entries of a sitemap.xml (either a URL list or a sitemap index).
+export function sitemapLocs(xml) {
+  const isIndex = /<sitemapindex[\s>]/i.test(xml)
+  const locs = [...String(xml).matchAll(/<loc>\s*(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?\s*<\/loc>/gi)].map((m) => decodeEntities(m[1].trim()))
+  return { isIndex, locs }
 }

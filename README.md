@@ -30,13 +30,22 @@ No AI, no tokens, no scraping. It only uses official job APIs, and everything is
 | Source | Key | Notes |
 | --- | --- | --- |
 | [Jooble](https://be.jooble.org/api/about) | Free, 100 requests/day | Ask for a **Belgium** key. Aggregates Jobat, Indeed and others. Returns a short preview of each ad. |
-| **Company pages** | None | Careers pages of companies you choose. Greenhouse, Lever, Ashby, Recruitee, Workable, SmartRecruiters, Personio and Teamtailor are read through their public feeds (full text, no limits). Any other site (e.g. Odoo) is read by following the job links on the page: same site only, one level deep, max 40 ads, robots.txt respected, cached 12 hours. Uses the page's schema.org `JobPosting` data when present, otherwise its heading and main text. Pages that load jobs only with JavaScript aren't supported yet. LinkedIn, Indeed and similar boards are refused because their terms forbid it. |
+| **Company pages** | None | Careers pages of companies you choose. Greenhouse, Lever, Ashby, Recruitee, Workable, SmartRecruiters, Personio and Teamtailor are read through their public feeds. Any other site (e.g. Odoo) goes through the website reader below. LinkedIn, Indeed and similar boards are refused because their terms forbid it. |
 | [Arbeitnow](https://www.arbeitnow.com/blog/job-board-api) | None | EU tech jobs; only Belgian and remote ones are kept. |
 | [Remotive](https://remotive.com/remote-jobs/api) | None | Remote software jobs open to Europe. Cached for 6 hours to respect their limit of a few calls per day. Jobs credited to Remotive with a link back, as their terms ask. |
 
 Adzuna was dropped: its free tier is now only 25 trial calls, then paid.
 
 The Jooble key stays in the local data file. When the same job appears on Jooble and on a company page, the company page version (full text) is kept.
+
+## Website reader (other careers sites)
+
+For a careers page that isn't on a known platform, the reader finds job ad links by trying, in order:
+1. the site's **sitemap.xml** (handles numbered pages without visiting them)
+2. the careers page and its **next pages** (page 2, 3…, max 10)
+3. the same pages in a **hidden browser window** for sites that load jobs with JavaScript
+
+It only opens ad links whose text or URL contains one of your roles, skills or a tech word (developer, engineer, frontend…), max 60 per company. Ads are read from their schema.org `JobPosting` data when present, otherwise from the page heading and text. Same site only, robots.txt respected (wildcards included), cached 12 hours.
 
 ## Run it
 
@@ -57,7 +66,9 @@ Data lives in one JSON file in the app's user-data folder (on Windows `%APPDATA%
 src/main/          Electron main process (Node)
   sources/         one file per job source, each returns the same job shape
 src/shared/ats.js  detects the job platform behind a careers URL
-  sources/webpage.js  generic careers page reader (link following)
+  sources/webpage.js  website reader (sitemap, next pages, keyword links)
+  render.js        hidden browser window for JavaScript pages
+  robots.js        robots.txt rules
   markup.js        small HTML/XML helpers
   language.js      English-only filter
   rank.js          location tiers and match score
