@@ -5,8 +5,30 @@ const SENIOR_TITLE = /\b(senior|sr\.?|lead|principal|staff|head of|architect|man
 const MANY_YEARS = /\b([5-9]|1[0-9])\s*\+?\s*(years|yrs|jaar|ans)\b|\bminimum (of )?([5-9]|1[0-9]) years\b/i
 const SOME_YEARS = /\b([3-4])\s*\+?\s*(years|yrs|jaar|ans)\b/i
 
-const BRUSSELS = /\b(brussels|bruxelles|brussel|ixelles|elsene|etterbeek|schaerbeek|anderlecht|uccle|zaventem|woluwe|saint-gilles|sint-gillis|evere|forest|vorst|jette|laeken|auderghem|oudergem|diegem|machelen|vilvoorde)\b/i
-const BELGIUM = /\b(belgium|belgique|belgi[eë]|antwerp|antwerpen|anvers|ghent|gent|gand|leuven|louvain|li[eè]ge|luik|namur|namen|mechelen|bruges|brugge|charleroi|hasselt|kortrijk|mons|wavre|nivelles|ottignies|aalst|genk|ostend|oostende)\b/i
+// Place names in English, French, Dutch, German, Spanish, Italian, Polish...
+// Matched as whole words; Unicode-aware so "Brüssel" or "Liège" work too.
+const placeRegex = (names) => new RegExp(`(?<![\\p{L}\\d])(${names.join('|')})(?![\\p{L}\\d])`, 'iu')
+
+const BRUSSELS = placeRegex([
+  'brussels', 'bruxelles', 'brussel', 'brüssel', 'bruselas', 'bruxelas', 'bruksela', 'bruxelles-capitale',
+  'ixelles', 'elsene', 'etterbeek', 'schaerbeek', 'schaarbeek', 'anderlecht', 'uccle', 'ukkel', 'woluwe', 'saint-gilles',
+  'sint-gillis', 'evere', 'forest', 'vorst', 'jette', 'laeken', 'laken', 'auderghem', 'oudergem', 'molenbeek',
+  'koekelberg', 'ganshoren', 'berchem-sainte-agathe', 'watermael-boitsfort', 'watermaal-bosvoorde', 'saint-josse',
+  'sint-joost', 'neder-over-heembeek', 'haren', 'zaventem', 'diegem', 'machelen', 'vilvoorde'
+])
+const BELGIUM = placeRegex([
+  'belgium', 'belgique', 'belgi[eë]', 'belgien', 'belgio', 'b[ée]lgica', 'belgia',
+  'antwerp', 'antwerpen', 'anvers', 'anversa', 'amberes', 'ghent', 'gent', 'gand', 'gante', 'leuven', 'louvain',
+  'lovaina', 'li[eè]ge', 'luik', 'lüttich', 'namur', 'namen', 'mechelen', 'malines', 'bruges', 'brugge', 'brujas',
+  'charleroi', 'hasselt', 'kortrijk', 'courtrai', 'mons', 'wavre', 'waver', 'nivelles', 'ottignies',
+  'louvain-la-neuve', 'grand-rosi[eè]re', 'ramillies', 'mont-saint-guibert', 'waterloo', "braine-l['’]alleud",
+  'braine-le-comte', 'la hulpe', 'rixensart', 'gembloux', 'tournai', 'mouscron', 'la louvi[eè]re', 'verviers',
+  'arlon', 'seraing', 'aalst', 'genk', 'ostend', 'oostende', 'ostende', 'roeselare', 'sint-niklaas', 'turnhout',
+  'lier', 'beveren', 'dendermonde', 'zellik', 'groot-bijgaarden', 'dilbeek', 'wemmel', 'overijse', 'tervuren'
+])
+// Country written as a code in a location field: "Grand-Rosière, BE" or "(BEL)".
+const BE_CODE = /(?:^|[,(/|·-]\s*)(BE|BEL)\s*(?:$|[,)/|·])/
+
 const REMOTE = /\b(remote|work from home|wfh|anywhere|home[\s-]?based|fully distributed|telework)\b/i
 
 export const TIERS = { brussels: 3, belgium: 2, remote: 1, other: 0 }
@@ -16,7 +38,7 @@ export function locationTier(job) {
   // near the top of the ad text instead.
   const loc = job.location ? `${job.location}` : `${job.title || ''}\n${(job.description || '').slice(0, 1500)}`
   if (BRUSSELS.test(loc)) return 'brussels'
-  if (BELGIUM.test(loc)) return 'belgium'
+  if (BELGIUM.test(loc) || (job.location && BE_CODE.test(job.location))) return 'belgium'
   if (job.remote || REMOTE.test(loc) || REMOTE.test(job.title || '')) return 'remote'
   return 'other'
 }

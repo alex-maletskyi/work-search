@@ -17,6 +17,27 @@ describe('locationTier', () => {
   })
 })
 
+describe('locationTier in other languages', () => {
+  it.each([
+    ['1367 Grand-Rosière, Belgien', 'belgium'],
+    ['Rue des Bourlottes 9, 1367 Grand-Rosière (Farm 2)', 'belgium'],
+    ['Brüssel, Belgien', 'brussels'],
+    ['Bruselas, Bélgica', 'brussels'],
+    ['Lüttich', 'belgium'],
+    ['Louvain-la-Neuve, BE', 'belgium'],
+    ['Grand-Rosière, BE', 'belgium'],
+    ['Antwerpen (BEL)', 'belgium'],
+    ['Berlin, DE', 'other'],
+    ['Hong Kong', 'other']
+  ])('%s -> %s', (location, tier) => {
+    expect(locationTier({ location })).toBe(tier)
+  })
+
+  it('does not read "BE" in ad text as Belgium', () => {
+    expect(locationTier({ location: '', description: 'BE PART OF OUR TEAM in Paris' })).toBe('other')
+  })
+})
+
 describe('matchesRole', () => {
   it('handles spelling variants', () => {
     expect(matchesRole({ title: 'Junior Frontend Engineer' }, profile.roles)).toBe(true)
