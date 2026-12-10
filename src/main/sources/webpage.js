@@ -150,11 +150,11 @@ async function getFirst(urls, getHtml) {
 export function findJobLinks(html, pageUrl, keywords = null) {
   const base = new URL(pageUrl)
   const found = []
-  for (const { url, text } of links(html, pageUrl)) {
+  for (const { url, text, heading } of links(html, pageUrl)) {
     url.hash = ''
     url.search = ''
     if (!isJobUrl(url, base)) continue
-    found.push({ url, text })
+    found.push({ url, text, heading })
   }
   const unique = new Map(found.map((f) => [f.url.toString(), f]))
   return [...unique.values()].filter((f) => !keywords || matchesKeywords(`${f.text} ${slugText(f.url)}`, keywords))
@@ -240,6 +240,7 @@ async function linksFromPages(startUrl, keywords, getHtml, firstPage = null) {
   const queue = [startUrl]
   const visited = new Set()
   const jobLinks = new Map()
+  const titles = {} // url -> link text, used as the title if the ad can't be read
   const embedded = []
   let total = 0
   while (queue.length && visited.size < MAX_LIST_PAGES) {
@@ -258,12 +259,15 @@ async function linksFromPages(startUrl, keywords, getHtml, firstPage = null) {
     const all = findJobLinks(page.text, page.url)
     total += all.length
     for (const f of all) {
-      if (matchesKeywords(`${f.text} ${slugText(f.url)}`, keywords)) jobLinks.set(f.url.toString(), f.url)
+      if (!matchesKeywords(`${f.text} ${slugText(f.url)}`, keywords)) continue
+      jobLinks.set(f.url.toString(), f.url)
+      const label = (f.heading || f.text).slice(0, 120)
+      if (label) titles[f.url.toString()] = label
     }
     for (const next of findPageLinks(page.text, page.url)) if (!visited.has(next)) queue.push(next)
   }
   const base = new URL(startUrl)
-  return { total, matching: dedupeByLocale([...jobLinks.values()], base).map(String), embedded, pages: visited.size, firstUrl: firstPage?.url }
+  return { total, matching: dedupeByLocale([...jobLinks.values()], base).map(String), titles, embedded, pages: visited.size }
 }
 
 function fromJsonLd(posting, pageUrl) {
@@ -344,66 +348,89 @@ async function moreJsonPages(found) {
 
 const tryGet = (urls, getHtml) => getFirst(urls, getHtml).catch(() => null)
 
-// Fetch the ad pages of `targets` (URLs) and read each one. Returns one
-// array of jobs per target (empty when the page couldn't be read).
-async function readAdPages(targets, { rendered }) {
-  const pages = await mapLimit(targets, rendered ? 2 : CONCURRENCY, async (u) => {
-    if (!(await allowedByRobots(u))) return []
-    const plain = rendered ? null : await tryGet(englishFirst(u), fetchText)
-    const read = plain ? readJobPage(plain.text, plain.url) : []
-    // An ad page can be empty in plain HTML and filled in by JavaScript.
-    if (!read.length && renderPage) {
-      const page = await getFirst(englishFirst(u), renderPage)
-      return readJobPage(page.text, page.url)
+// Read the ad pages of `targets` ([{ url, title, location }]). Returns one
+// array of jobs per target. A page with schema.org JobPosting data is used as
+// is. Otherwise, when the list came from the browser (JavaScript sites, whose
+// ads are usually filled in by JavaScript too) or the plain page is empty,
+// the ad is opened in the hidden browser. An ad that still can't be read is
+// kept with its title and link only, marked `unread`.
+async function readAdPages(targets, { preferBrowser = false } = {}) {
+  const pages = await mapLimit(targets, preferBrowser && renderPage ? 2 : CONCURRENCY, async ({ url }) => {
+    if (!(await allowedByRobots(url))) return []
+    const plain = await tryGet(englishFirst(url), fetchText)
+    if (plain) {
+      const structured = jobPostingsFromJsonLd(plain.text)
+      if (structured.length) return structured.map((p) => fromJsonLd(p, plain.url))
     }
-    return read
+    const plainRead = plain ? readJobPage(plain.text, plain.url) : []
+    if (renderPage && (preferBrowser || !plainRead.length)) {
+      const shown = await tryGet(englishFirst(url), renderPage)
+      const read = shown ? readJobPage(shown.text, shown.url) : []
+      if (read.length) return read
+      // On a JavaScript site the plain page is only a shell (title + site
+      // text), not the ad: keep just its title rather than the wrong text.
+      if (preferBrowser) return { titleOnly: plainRead[0]?.title || '' }
+    }
+    return plainRead
   })
-  return pages.map((p) => (p.ok ? p.value : []))
+  return pages.map((p, i) => {
+    const read = p.ok && Array.isArray(p.value) ? p.value : []
+    if (read.length) return read
+    const { url, location = '' } = targets[i]
+    const title = targets[i].title || (p.ok && p.value.titleOnly) || ''
+    return title ? [{ rawId: url, title, location, remote: false, description: '', url, postedAt: null, unread: true }] : []
+  })
 }
-const readAds = async (targets, opts) => (await readAdPages(targets, opts)).flat()
 
 // Jobs from a JSON list: use the item's own text when it has enough of it,
 // otherwise open its ad page (and keep the list's location if the page has
-// none).
+// none). Items whose ad link can't be found link to the list page.
 async function jobsFromJson(items, pageUrl, pageLinks, keywords) {
   const all = items.map((item) => mapJobItem(item, pageUrl))
   const template = linkTemplate(all.filter((j) => !j.url), pageLinks)
   const mapped = all
     .map((j) => ({ ...j, url: j.url || linkForItem(j, pageLinks) || (template && j.id ? template.replace('{id}', encodeURIComponent(j.id)) : '') }))
-    .filter((j) => j.title && j.url && matchesKeywords(`${j.title} ${j.description.slice(0, 500)}`, keywords))
-  const unique = [...new Map(mapped.map((j) => [j.url, j])).values()].slice(0, MAX_JOB_PAGES)
-  const complete = unique.filter((j) => j.description.length >= 300)
-  const thin = unique.filter((j) => j.description.length < 300)
-  const read = await readAdPages(thin.map((j) => j.url), { rendered: false })
+    .filter((j) => j.title && matchesKeywords(`${j.title} ${j.description.slice(0, 500)}`, keywords))
+  const unique = [...new Map(mapped.map((j) => [j.url || `${j.rawId}|${j.title}`, j])).values()].slice(0, MAX_JOB_PAGES)
   const clean = ({ id, slug, ...job }) => job
+  const complete = unique.filter((j) => j.url && j.description.length >= 300)
+  const noLink = unique.filter((j) => !j.url)
+  const thin = unique.filter((j) => j.url && j.description.length < 300)
+  const read = await readAdPages(thin, { preferBrowser: true })
   const filled = thin.map((j, i) => {
     const page = read[i][0]
-    if (!page) return clean(j)
+    if (!page || page.unread) return clean({ ...j, unread: !j.description })
     return clean({ ...j, ...page, title: page.title || j.title, location: page.location || j.location, url: j.url, postedAt: page.postedAt || j.postedAt })
   })
-  return [...complete.map(clean), ...filled]
+  const listed = noLink.map((j) => clean({ ...j, url: pageUrl, unread: true }))
+  return [...complete.map(clean), ...filled, ...listed]
 }
 
 export async function readCareersWebsite(careersUrl, ctx = {}) {
   const { cache = {}, now = Date.now(), keywords = linkKeywords(), readPlatform = null } = ctx
   const cacheKey = `${careersUrl}|${[...keywords].sort().join(',')}`
   const cached = cache[cacheKey]
-  if (cached && (now - new Date(cached.fetchedAt)) / 36e5 < CACHE_HOURS) return { jobs: cached.jobs, cached: true }
+  if (cached && (now - new Date(cached.fetchedAt)) / 36e5 < CACHE_HOURS) {
+    return { jobs: cached.jobs, cached: true, method: cached.method, linksFound: cached.linksFound }
+  }
 
   const base = new URL(careersUrl)
   const robots = await robotsFor(base.origin)
   if (!robots.allowed(base.pathname)) throw new Error("this site's robots.txt doesn't allow reading its careers page")
 
   const done = (jobs, method, linksFound) => {
-    cache[cacheKey] = { fetchedAt: new Date(now).toISOString(), jobs }
+    cache[cacheKey] = { fetchedAt: new Date(now).toISOString(), jobs, method, linksFound }
     return { jobs, cached: false, method, linksFound }
   }
   // Embedded ads with structured data, plus ads read from their own pages.
   const finish = async (found, method, rendered) => {
     const jobs = found.embedded.filter((j) => matchesKeywords(`${j.title} ${j.description.slice(0, 500)}`, keywords))
     const known = new Set(jobs.map((j) => j.url))
-    const targets = found.matching.filter((u) => !known.has(u)).slice(0, MAX_JOB_PAGES)
-    jobs.push(...(await readAds(targets, { rendered })))
+    const targets = found.matching
+      .filter((u) => !known.has(u))
+      .slice(0, MAX_JOB_PAGES)
+      .map((url) => ({ url, title: found.titles?.[url] || '' }))
+    jobs.push(...(await readAdPages(targets, { preferBrowser: rendered })).flat())
     return done(jobs, method, found.total)
   }
   // A page that runs on a known platform is read through its feed. If that
@@ -439,14 +466,17 @@ export async function readCareersWebsite(careersUrl, ctx = {}) {
       const viaPlatform = await usePlatform(shown.text)
       if (viaPlatform) return viaPlatform
       const json = bestJsonList(shown.json)
+      let fromJson = null
       if (json) {
         const items = await moreJsonPages(json)
-        const pageLinks = links(shown.text, shown.url)
-        const jobs = await jobsFromJson(items, shown.url, pageLinks, keywords)
-        return done(jobs, 'browser-json', items.length)
+        const jobs = await jobsFromJson(items, shown.url, links(shown.text, shown.url), keywords)
+        if (jobs.length) return done(jobs, 'browser-json', items.length)
+        fromJson = items.length
       }
+      // No usable JSON list: read the job links on the finished page instead.
       fromBrowser = await linksFromPages(careersUrl, keywords, renderPage, shown)
       if (hasMatches(fromBrowser)) return finish(fromBrowser, 'browser', true)
+      if (fromJson) return done([], 'browser-json', fromJson) // jobs, none matching your keywords
     }
   }
 

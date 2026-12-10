@@ -14,6 +14,21 @@ const TIER_FILTERS = [
 const reasonGroup = (reason) =>
   reason.startsWith('Exclude word') ? 'Exclude word in title' : reason.startsWith('Duplicate') ? 'Duplicate' : reason
 
+// One line per company page in the scan summary.
+function companyLine(c) {
+  if (!c.ok) return `${c.name}: failed (${c.error})`
+  const isWebsite = c.via?.startsWith('Website')
+  const parts = [`${c.name}: ${c.via}${c.cached ? ', cached' : ''}`]
+  if (isWebsite) {
+    if (c.found != null) parts.push(`${c.found} ads found`)
+    parts.push(`${c.read} match your keywords`)
+  } else {
+    parts.push(`${c.read} ads`)
+  }
+  if (c.unread) parts.push(`${c.unread} with text not read`)
+  return parts.join(' · ')
+}
+
 const SOURCE_STATUS = {
   ok: (s) => `${s.count} found`,
   cached: (s) => `${s.count} (cached)`,
@@ -157,6 +172,18 @@ export default function Search({ profile, onTrackerChange, goToProfile }) {
               </button>
             )}
           </div>
+        )}
+        {last?.perSource?.companies?.report?.length > 0 && (
+          <details className="company-report">
+            <summary>Company pages ({last.perSource.companies.report.length})</summary>
+            <ul>
+              {last.perSource.companies.report.map((c) => (
+                <li key={c.name} className={c.ok ? '' : 'failed'}>
+                  {companyLine(c)}
+                </li>
+              ))}
+            </ul>
+          </details>
         )}
 
         <div className="filters">

@@ -28,7 +28,7 @@ async function fetchSource(source, profile, cache, now) {
     if (age < source.cacheHours) return { jobs: cache[source.id].jobs, warnings: [], cached: true }
   }
   // A source returns either an array of jobs or { jobs, warnings }.
-  const unwrap = (r) => (Array.isArray(r) ? { jobs: r, warnings: [] } : { jobs: r.jobs, warnings: r.warnings || [] })
+  const unwrap = (r) => (Array.isArray(r) ? { jobs: r, warnings: [] } : { jobs: r.jobs, warnings: r.warnings || [], report: r.report })
   let result
   if (source.perRole === false) {
     result = unwrap(await source.search({ keys: profile.keys, profile, cache, now }))
@@ -134,8 +134,8 @@ export async function runScan(store, { now = Date.now() } = {}) {
         return
       }
       try {
-        const { jobs, warnings, cached } = await fetchSource(source, profile, cache, now)
-        perSource[source.id] = { status: cached ? 'cached' : 'ok', count: jobs.length, warnings }
+        const { jobs, warnings, cached, report } = await fetchSource(source, profile, cache, now)
+        perSource[source.id] = { status: cached ? 'cached' : 'ok', count: jobs.length, warnings, ...(report && { report }) }
         raw.push(...jobs)
         errors.push(...warnings)
       } catch (err) {

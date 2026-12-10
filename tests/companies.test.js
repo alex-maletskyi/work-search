@@ -95,6 +95,18 @@ const capgFirstPage = {
 // What the browser shows: the list, with links carrying the ad id
 const capgRendered = page('<a href="/be-en/jobs/609570-en_GB+sap_btp">Junior Finance SAP Consultant Diegem</a><a href="/be-en/jobs/609571-en_GB+fe">Junior Front-end Developer Diegem</a>')
 
+// Ad pages whose text is filled in by JavaScript: the plain page only has
+// the title and site text, the browser view has the full ad.
+const shell = (title) => page(`<h1>${title}</h1><p>${'Choosing us means choosing a company where you will be empowered to shape your career. '.repeat(5)}</p>`)
+SITE['https://js-ads.example/careers'] = '<!DOCTYPE html><html><body><div id="app"></div></body></html>'
+SITE['https://js-ads.example/jobs/101-frontend'] = shell('Junior Front-end Developer')
+SITE['https://js-ads.example/jobs/102-react'] = shell('React Developer')
+const jsAdsRendered = {
+  'https://js-ads.example/careers': page('<a href="/jobs/101-frontend"><h3>Junior Front-end Developer</h3><span>Diegem</span><span>Permanent</span></a><a href="/jobs/102-react"><h3>React Developer</h3><span>Ghent</span></a>'),
+  'https://js-ads.example/jobs/101-frontend': page(`<h1>Junior Front-end Developer</h1><p>Diegem</p><h2>Your profile</h2><p>${adText()}</p><p>Fluent in English and Dutch, knowledge of French is a plus.</p>`)
+  // 102-react never finishes loading in the browser either
+}
+
 // Server-rendered page with filters in the link, plus a sitemap listing every ad
 SITE['https://filters.example/jobs?city=Brussels'] = page('<a href="/jobs/react-developer-1">React Developer</a>')
 SITE['https://filters.example/jobs/react-developer-1'] = ad('React Developer', 'Brussels')
@@ -232,10 +244,57 @@ describe('generic careers page reader', () => {
       expect(fe.description).toContain('junior developer')
       // Item with enough text is used as is, without opening its page
       expect(calls).not.toContain('https://www.capg.example/be-en/jobs/3-en_GB+react')
-      expect(rendered).toEqual([CAPG])
+      // The list came from the browser, so the ad without structured data is opened there too
+      expect(rendered).toEqual([CAPG, 'https://www.capg.example/be-en/jobs/609571-en_GB+fe'])
     } finally {
       setPageRenderer(null)
     }
+  })
+
+  it('opens ads in the browser when their text loads by JavaScript, and keeps unreadable ads as title + link', async () => {
+    setPageRenderer(async (url) => {
+      if (!jsAdsRendered[url]) throw new Error('page took too long to load')
+      return { text: jsAdsRendered[url], url, json: [] }
+    })
+    try {
+      const { jobs, method } = await readCareersWebsite('https://js-ads.example/careers', { keywords })
+      expect(method).toBe('browser')
+      const fe = jobs.find((j) => j.url.endsWith('101-frontend'))
+      expect(fe.description).toContain('Fluent in English and Dutch')
+      expect(fe.unread).toBeFalsy()
+      const react = jobs.find((j) => j.url.endsWith('102-react'))
+      // The plain page is only a shell without the ad: kept as title (the link's heading) + link
+      expect(react).toMatchObject({ title: 'React Developer', url: 'https://js-ads.example/jobs/102-react', description: '', unread: true })
+    } finally {
+      setPageRenderer(null)
+    }
+  })
+
+  it('falls back to the page links when the JSON list has nothing usable', async () => {
+    setPageRenderer(async (url, opts = {}) => {
+      if (!jsAdsRendered[url]) throw new Error('page took too long to load')
+      const json = opts.captureJson ? [{ url: 'https://js-ads.example/api/featured', method: 'GET', body: JSON.stringify({ jobs: [{ id: 1, title: 'Office Manager', location: 'Brussels', date: '2026-12-01' }, { id: 2, title: 'Payroll Officer', location: 'Ghent', date: '2026-12-01' }] }) }] : []
+      return { text: jsAdsRendered[url], url, json }
+    })
+    try {
+      const { jobs, method } = await readCareersWebsite('https://js-ads.example/careers', { keywords })
+      expect(method).toBe('browser')
+      expect(jobs.map((j) => j.title).sort()).toEqual(['Junior Front-end Developer', 'React Developer'])
+    } finally {
+      setPageRenderer(null)
+    }
+  })
+
+  it('reports how each company page was read', async () => {
+    const { report } = await run([
+      { name: 'Odoo', url: 'https://www.odoo.com/de_DE/jobs' },
+      { name: 'Private', url: 'https://private.example/careers' },
+      { name: 'W', url: 'https://apply.workable.com/acme/' }
+    ])
+    expect(report[0]).toMatchObject({ name: 'Odoo', ok: true, via: 'Website (sitemap)', found: 4, read: 2, unread: 0 })
+    expect(report[1]).toMatchObject({ name: 'Private', ok: false })
+    expect(report[1].error).toMatch(/robots\.txt/)
+    expect(report[2]).toMatchObject({ name: 'W', ok: true, via: 'Workable', found: 1, read: 1 })
   })
 
   it('reads the page in your link before the sitemap, so its filters count', async () => {

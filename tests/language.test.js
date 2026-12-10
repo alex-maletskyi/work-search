@@ -26,6 +26,13 @@ describe('checkLanguage', () => {
     expect(r.otherLanguageOptional).toBe(true)
   })
 
+  it('still sees a required language when another one is "a plus" in the same sentence', () => {
+    expect(checkLanguage('Dev', 'Fluent in English and Dutch, knowledge of French is a plus.').requiresOtherLanguage).toBe(true)
+    expect(checkLanguage('Dev', 'Fluent in English and Dutch; knowledge of French is a plus.').requiresOtherLanguage).toBe(true)
+    expect(checkLanguage('Dev', 'English is required, Dutch is a plus.').requiresOtherLanguage).toBe(false)
+    expect(checkLanguage('Dev', 'Excellent English, Dutch would be an asset.').requiresOtherLanguage).toBe(false)
+  })
+
   it('drops ads written in Dutch', () => {
     expect(checkLanguage('Frontend ontwikkelaar', 'Wij zoeken een collega voor ons team. Je hebt ervaring met de tools van het bedrijf.').english).toBe(false)
   })

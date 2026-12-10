@@ -79,9 +79,13 @@ export function links(html, baseUrl) {
     const href = attrs.match(/\bhref\s*=\s*["']([^"'#][^"']*)["']/i)?.[1]
     if (!href) continue
     try {
+      // A job card link often wraps the title in a heading, next to other
+      // details (place, contract type): keep the heading as the title.
+      const heading = inner.match(/<h[1-6][^>]*>([\s\S]*?)<\/h[1-6]>/i)?.[1]
       out.push({
         url: new URL(decodeEntities(href), baseUrl),
         text: stripHtml(decodeEntities(inner)).replace(/\s+/g, ' ').trim(),
+        heading: heading ? stripHtml(decodeEntities(heading)).replace(/\s+/g, ' ').trim() : '',
         rel: attrs.match(/\brel\s*=\s*["']([^"']+)["']/i)?.[1] || ''
       })
     } catch {

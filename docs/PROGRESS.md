@@ -13,8 +13,10 @@ _Last updated: 10 Dec 2026_
 - **English versions**: the app asks every site for English and prefers English versions of ads (e.g. `/jobs/x` over `/de_DE/jobs/x`).
 - **Fixes**: Electron install on npm 12, 0 audit warnings, Jooble 403, Add buttons for tags, exclude words remove jobs by title, same-title ads from one company no longer merged, Belgium/Brussels recognised in other languages (Belgien, Brüssel…) and as "BE".
 
+- **Reader fixes** (branch `reader-js-ads-and-status`, on top of the universal reader): ads whose text loads by JavaScript are read in the hidden browser; unreadable ads kept as title + link ("Text not read"); page links used when a JSON list is unusable; per-company status in the scan summary; "English and Dutch, French is a plus" now counts as needing Dutch.
+
 ## In progress
-- Universal reader: Alex tests the branch on Odoo, Capgemini, Deloitte, then merge to main.
+- Alex tests `reader-js-ads-and-status` on Odoo, Capgemini, Deloitte, then one pull request into main.
 
 ## Next
 - Keyword search in the Search tab (to discuss in detail).

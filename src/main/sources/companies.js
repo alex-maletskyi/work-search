@@ -1,7 +1,7 @@
 import { fetchJson, fetchText } from './http.js'
 import { stripHtml, decodeEntities } from '../text.js'
 import { xmlBlocks, xmlText } from '../markup.js'
-import { parseCareersUrl, feedUrls } from '../../shared/ats.js'
+import { parseCareersUrl, feedUrls, ATS_NAMES } from '../../shared/ats.js'
 import { readCareersWebsite, mapLimit, linkKeywords, matchesKeywords, robotsFor } from './webpage.js'
 
 // Pulls jobs straight from company career pages. Known job platforms are read
@@ -204,11 +204,29 @@ export async function fetchPlatform(parsed, ctx = {}) {
   throw lastErr
 }
 
+// How a website was read, in words for the scan summary.
+const METHOD_LABEL = {
+  pages: 'page links',
+  browser: 'browser view',
+  'browser-json': 'browser, job list data',
+  sitemap: 'sitemap'
+}
+const methodLabel = (m = '') => (m.startsWith('platform:') ? `${ATS_NAMES[m.slice(9)] || m.slice(9)} found on the page` : METHOD_LABEL[m] || m)
+
 async function fetchCompany(company, ctx) {
   const parsed = parseCareersUrl(company.url)
   if (!parsed) throw new Error('not a valid link')
-  const raw = parsed.ats === 'web' ? (await readCareersWebsite(parsed.url, ctx)).jobs : await fetchPlatform(parsed, ctx)
-  return raw
+  let raw
+  let status
+  if (parsed.ats === 'web') {
+    const r = await readCareersWebsite(parsed.url, ctx)
+    raw = r.jobs
+    status = { via: `Website (${methodLabel(r.method)})`, found: r.linksFound ?? null, cached: Boolean(r.cached) }
+  } else {
+    raw = await fetchPlatform(parsed, ctx)
+    status = { via: ATS_NAMES[parsed.ats], found: raw.length, cached: false }
+  }
+  const jobs = raw
     .filter((j) => j.title && j.url)
     .map((j) => ({
       id: `${parsed.ats}:${parsed.slug}:${j.rawId}`,
@@ -221,8 +239,11 @@ async function fetchCompany(company, ctx) {
       description: j.description || '',
       url: j.url,
       postedAt: j.postedAt || null,
-      salary: ''
+      salary: '',
+      // The ad page couldn't be read: only its title and link are known.
+      unread: Boolean(j.unread)
     }))
+  return { jobs, status: { ...status, read: jobs.length, unread: jobs.filter((j) => j.unread).length } }
 }
 
 // "Junior Front-end Developer" -> "Front-end Developer" (platform search boxes
@@ -253,11 +274,17 @@ export const companies = {
     const results = await mapLimit(list, 6, (c) => fetchCompany(c, ctx))
     const warnings = []
     const jobs = []
-    results.forEach((r, i) => {
-      if (r.ok) jobs.push(...r.value)
-      else warnings.push(`${list[i].name}: ${r.error?.message || 'failed'}`)
+    // One line per company for the scan summary: how it was read, how many
+    // ads were found and read, or why it failed.
+    const report = results.map((r, i) => {
+      if (r.ok) {
+        jobs.push(...r.value.jobs)
+        return { name: list[i].name, ok: true, ...r.value.status }
+      }
+      const error = r.error?.message || 'failed'
+      warnings.push(`${list[i].name}: ${error}`)
+      return { name: list[i].name, ok: false, error }
     })
-    if (list.length && warnings.length === list.length) throw new Error(`all company pages failed (${warnings[0]})`)
-    return { jobs, warnings }
+    return { jobs, warnings, report }
   }
 }

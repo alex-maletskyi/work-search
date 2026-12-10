@@ -74,6 +74,12 @@ input, select { font: inherit; color: inherit; }
 .pill.new { background: var(--accent-soft); color: var(--accent); }
 .pill.saved { background: var(--amber-soft); color: var(--amber); }
 .pill.applied { background: var(--green-soft); color: var(--green); }
+.pill.unread { background: #eef0f3; color: #5b6472; }
+.company-report { margin: -4px 0 10px; font-size: 12px; color: #5b6472; }
+.company-report summary { cursor: pointer; }
+.company-report ul { margin: 6px 0 0; padding-left: 18px; }
+.company-report li { margin: 2px 0; }
+.company-report li.failed { color: #8f2323; }
 .tier { font-size: 11px; padding: 1px 7px; border-radius: 9px; font-weight: 600; }
 .tier-brussels { background: #ede7fb; color: #6040c0; }
 .tier-belgium { background: var(--amber-soft); color: var(--amber); }
