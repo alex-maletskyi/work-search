@@ -14,7 +14,7 @@
 - **Universal reader**: read the JSON a careers page loads itself instead of site-by-site code. Built on a separate branch so main stays safe.
 - **SuccessFactors**: no standard public feed, so it goes through the generic reader.
 - **Unreadable ads**: kept as title + link ("Text not read") instead of dropped. No skill score or language check for those.
-- **Branches**: new work goes on its own branch; one pull request into main once tested.
+- **Workflow**: discuss first, Alex decides. Each major change: GitHub issue (simple words, what / why / how to test) → own branch `feature/…`, `fix/…` or `docs/…` → PR "Closes #N" → GitHub Project Todo → In progress → In review → Done. main changes only when Alex approves a merge. Dropped branch: issue closed as not planned, with the reason.
 - **Working rule**: every code change is confirmed with Alex first.
 
 ## Open
