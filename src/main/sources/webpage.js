@@ -1,16 +1,24 @@
-import { fetchText } from './http.js'
+import { fetchText, fetchJson } from './http.js'
 import { stripHtml, decodeEntities, normalize, containsTerm } from '../text.js'
 import { pageTitle, mainText, jobPostingsFromJsonLd, jsonLdLocation, links, sitemapLocs } from '../markup.js'
 import { parseRobots } from '../robots.js'
 import { roleCore } from '../rank.js'
+import { detectPlatform } from '../../shared/ats.js'
+import { findJobList, mapJobItem, linkForItem, linkTemplate, pagingPlan, replayHeaders } from '../jobjson.js'
 
-// Generic careers page reader for companies that aren't on a known job
-// platform (e.g. Odoo). For one careers page it finds job ad links by, in order:
-//   1. the site's sitemap.xml
-//   2. the careers page itself, following "next page" links (max 10 pages)
-//   3. the same pages opened in a hidden browser window, for sites that only
-//      show their jobs with JavaScript
-// Only links whose text or URL contains one of your keywords are opened.
+// Generic careers page reader for companies that aren't set up as a known job
+// platform (e.g. Odoo, Capgemini). For one careers link it tries, in order:
+//   1. a known job platform used by the page (embedded Greenhouse board,
+//      Workday "Apply" links...): read through that platform's feed
+//   2. job links on the page itself, following "next page" links (max 10)
+//   3. the page opened in a hidden browser window, for JavaScript sites:
+//      a. the JSON job list the page loads in the background, plus its next
+//         pages (this keeps the filters in your link, e.g. ?location=Diegem)
+//      b. otherwise the job links shown on the finished page
+//   4. the site's sitemap.xml, as a last resort
+// Only ads whose title, link text or URL contains one of your keywords are
+// opened. Each ad is read from its schema.org JobPosting data (what Google
+// for Jobs uses) when present, otherwise from its heading and main text.
 
 export const MAX_LIST_PAGES = 10
 export const MAX_JOB_PAGES = 60
@@ -74,18 +82,27 @@ export function matchesKeywords(text, keywords) {
 const stripLocale = (path) => path.replace(LOCALE, '')
 const localeOf = (path) => path.match(LOCALE)?.[1] || ''
 
+// "careers.acme.com" and "www.acme.com" -> "acme.com" (same company site).
+function siteDomain(host) {
+  const parts = host.toLowerCase().split('.')
+  const twoPart = parts.length > 2 && /^(co|com|org|net|ac|gov)$/.test(parts.at(-2)) && parts.at(-1).length === 2
+  return parts.slice(twoPart ? -3 : -2).join('.')
+}
+const sameSite = (a, b) => siteDomain(a.hostname) === siteDomain(b.hostname)
+
 // Is this URL a candidate job ad, relative to the careers page?
 function isJobUrl(u, base) {
-  if (u.hostname !== base.hostname || !/^https?:$/.test(u.protocol)) return false
+  if (!sameSite(u, base) || !/^https?:$/.test(u.protocol)) return false
   const path = u.pathname.replace(/\/$/, '')
   const basePath = stripLocale(base.pathname.replace(/\/$/, ''))
   const bare = stripLocale(path)
   if (!bare || bare === basePath || SKIP_PATH.test(path)) return false
-  const underCareersPage = basePath.length > 1 && bare.startsWith(`${basePath}/`)
+  const underCareersPage = u.hostname === base.hostname && basePath.length > 1 && bare.startsWith(`${basePath}/`)
   return underCareersPage || JOB_PATH.test(bare)
 }
 
-const isEnglishLocale = (loc) => /^en([_-]|$)/i.test(loc)
+// "en", "en_GB", "en-US", and region-first paths such as Capgemini's "be-en".
+const isEnglishLocale = (loc) => /^en([_-]|$)|[_-]en$/i.test(loc)
 
 // Collapse the same ad in several languages (/de_DE/jobs/x, /fr_BE/jobs/x).
 // The app is English-only, so prefer: English locale > no locale (usually the
@@ -167,6 +184,21 @@ async function loadRobots(origin) {
   }
 }
 
+// robots.txt per site, kept for one scan's worth of requests.
+const robotsCache = new Map()
+export const clearRobotsCache = () => robotsCache.clear()
+export function robotsFor(origin) {
+  const hit = robotsCache.get(origin)
+  if (hit && Date.now() - hit.at < 10 * 60 * 1000) return hit.robots
+  const robots = loadRobots(origin)
+  robotsCache.set(origin, { at: Date.now(), robots })
+  return robots
+}
+const allowedByRobots = async (url) => {
+  const u = new URL(url)
+  return (await robotsFor(u.origin)).allowed(u.pathname)
+}
+
 // Job ad URLs listed in the site's sitemap(s) that sit under the careers page.
 async function linksFromSitemap(base, robots, keywords) {
   const queue = robots.sitemaps.length ? [...robots.sitemaps] : [`${base.origin}/sitemap.xml`]
@@ -204,7 +236,7 @@ async function linksFromSitemap(base, robots, keywords) {
 }
 
 // The careers page plus up to MAX_LIST_PAGES - 1 "next" pages.
-async function linksFromPages(startUrl, keywords, getHtml) {
+async function linksFromPages(startUrl, keywords, getHtml, firstPage = null) {
   const queue = [startUrl]
   const visited = new Set()
   const jobLinks = new Map()
@@ -216,7 +248,8 @@ async function linksFromPages(startUrl, keywords, getHtml) {
     visited.add(pageUrl)
     let page
     try {
-      page = visited.size === 1 ? await getFirst(englishFirst(pageUrl), getHtml) : await getHtml(pageUrl)
+      if (visited.size === 1) page = firstPage || (await getFirst(englishFirst(pageUrl), getHtml))
+      else page = await getHtml(pageUrl)
     } catch (err) {
       if (visited.size === 1) throw err
       continue
@@ -230,7 +263,7 @@ async function linksFromPages(startUrl, keywords, getHtml) {
     for (const next of findPageLinks(page.text, page.url)) if (!visited.has(next)) queue.push(next)
   }
   const base = new URL(startUrl)
-  return { total, matching: dedupeByLocale([...jobLinks.values()], base).map(String), embedded, pages: visited.size }
+  return { total, matching: dedupeByLocale([...jobLinks.values()], base).map(String), embedded, pages: visited.size, firstUrl: firstPage?.url }
 }
 
 function fromJsonLd(posting, pageUrl) {
@@ -256,69 +289,178 @@ function readJobPage(html, pageUrl) {
   return [{ rawId: pageUrl, title, location: '', remote: false, description, url: pageUrl, postedAt: null }]
 }
 
-export async function readCareersWebsite(careersUrl, { cache = {}, now = Date.now(), keywords = linkKeywords() } = {}) {
+// --- JSON job lists (step 3a) ----------------------------------------------
+
+// The best job list among the JSON responses a rendered page loaded.
+function bestJsonList(responses = []) {
+  let best = null
+  for (const r of responses) {
+    let data
+    try {
+      data = typeof r.body === 'string' ? JSON.parse(r.body) : r.body
+    } catch {
+      continue
+    }
+    const list = findJobList(data)
+    if (list && (!best || list.score > best.list.score || (list.score === best.list.score && list.items.length > best.list.items.length))) {
+      best = { list, request: r }
+    }
+  }
+  return best
+}
+
+// Ask the site's job JSON for page 2, 3... the same way the page asked for
+// page 1. Stops at MAX_LIST_PAGES, at the total, or when a page adds nothing.
+async function moreJsonPages(found) {
+  const { list, request } = found
+  const items = [...list.items]
+  const plan = pagingPlan(request, list.items.length)
+  if (!plan || (list.total != null && items.length >= list.total)) return items
+  if (!(await allowedByRobots(request.url))) return items
+  const seen = new Set(items.map((i) => JSON.stringify(i)))
+  for (let n = 1; n < MAX_LIST_PAGES; n++) {
+    const next = plan(n)
+    let data
+    try {
+      data = await fetchJson(next.url, {
+        method: next.method,
+        body: next.method === 'GET' ? undefined : next.postData,
+        headers: replayHeaders(next.headers)
+      })
+    } catch {
+      break
+    }
+    const page = findJobList(data)
+    const fresh = (page?.items || []).filter((i) => !seen.has(JSON.stringify(i)))
+    if (!fresh.length) break
+    fresh.forEach((i) => seen.add(JSON.stringify(i)))
+    items.push(...fresh)
+    if (list.total != null && items.length >= list.total) break
+  }
+  return items
+}
+
+// --- main -------------------------------------------------------------------
+
+const tryGet = (urls, getHtml) => getFirst(urls, getHtml).catch(() => null)
+
+// Fetch the ad pages of `targets` (URLs) and read each one. Returns one
+// array of jobs per target (empty when the page couldn't be read).
+async function readAdPages(targets, { rendered }) {
+  const pages = await mapLimit(targets, rendered ? 2 : CONCURRENCY, async (u) => {
+    if (!(await allowedByRobots(u))) return []
+    const plain = rendered ? null : await tryGet(englishFirst(u), fetchText)
+    const read = plain ? readJobPage(plain.text, plain.url) : []
+    // An ad page can be empty in plain HTML and filled in by JavaScript.
+    if (!read.length && renderPage) {
+      const page = await getFirst(englishFirst(u), renderPage)
+      return readJobPage(page.text, page.url)
+    }
+    return read
+  })
+  return pages.map((p) => (p.ok ? p.value : []))
+}
+const readAds = async (targets, opts) => (await readAdPages(targets, opts)).flat()
+
+// Jobs from a JSON list: use the item's own text when it has enough of it,
+// otherwise open its ad page (and keep the list's location if the page has
+// none).
+async function jobsFromJson(items, pageUrl, pageLinks, keywords) {
+  const all = items.map((item) => mapJobItem(item, pageUrl))
+  const template = linkTemplate(all.filter((j) => !j.url), pageLinks)
+  const mapped = all
+    .map((j) => ({ ...j, url: j.url || linkForItem(j, pageLinks) || (template && j.id ? template.replace('{id}', encodeURIComponent(j.id)) : '') }))
+    .filter((j) => j.title && j.url && matchesKeywords(`${j.title} ${j.description.slice(0, 500)}`, keywords))
+  const unique = [...new Map(mapped.map((j) => [j.url, j])).values()].slice(0, MAX_JOB_PAGES)
+  const complete = unique.filter((j) => j.description.length >= 300)
+  const thin = unique.filter((j) => j.description.length < 300)
+  const read = await readAdPages(thin.map((j) => j.url), { rendered: false })
+  const clean = ({ id, slug, ...job }) => job
+  const filled = thin.map((j, i) => {
+    const page = read[i][0]
+    if (!page) return clean(j)
+    return clean({ ...j, ...page, title: page.title || j.title, location: page.location || j.location, url: j.url, postedAt: page.postedAt || j.postedAt })
+  })
+  return [...complete.map(clean), ...filled]
+}
+
+export async function readCareersWebsite(careersUrl, ctx = {}) {
+  const { cache = {}, now = Date.now(), keywords = linkKeywords(), readPlatform = null } = ctx
   const cacheKey = `${careersUrl}|${[...keywords].sort().join(',')}`
   const cached = cache[cacheKey]
   if (cached && (now - new Date(cached.fetchedAt)) / 36e5 < CACHE_HOURS) return { jobs: cached.jobs, cached: true }
 
   const base = new URL(careersUrl)
-  const robots = await loadRobots(base.origin)
+  const robots = await robotsFor(base.origin)
   if (!robots.allowed(base.pathname)) throw new Error("this site's robots.txt doesn't allow reading its careers page")
 
-  // 1. sitemap
-  let method = 'sitemap'
-  let found = await linksFromSitemap(base, robots, keywords)
-  let embedded = []
-  let rendered = false
-
-  // 2. careers page + next pages
-  if (!found.total) {
-    method = 'pages'
-    found = await linksFromPages(careersUrl, keywords, fetchText)
-    embedded = found.embedded
+  const done = (jobs, method, linksFound) => {
+    cache[cacheKey] = { fetchedAt: new Date(now).toISOString(), jobs }
+    return { jobs, cached: false, method, linksFound }
   }
-
-  // 3. same, in a hidden browser window (JavaScript sites)
-  if (!found.total && !embedded.length && renderPage) {
-    method = 'browser'
-    rendered = true
-    found = await linksFromPages(careersUrl, keywords, renderPage)
-    embedded = found.embedded
+  // Embedded ads with structured data, plus ads read from their own pages.
+  const finish = async (found, method, rendered) => {
+    const jobs = found.embedded.filter((j) => matchesKeywords(`${j.title} ${j.description.slice(0, 500)}`, keywords))
+    const known = new Set(jobs.map((j) => j.url))
+    const targets = found.matching.filter((u) => !known.has(u)).slice(0, MAX_JOB_PAGES)
+    jobs.push(...(await readAds(targets, { rendered })))
+    return done(jobs, method, found.total)
   }
-
-  const targets = found.matching.filter((u) => robots.allowed(new URL(u).pathname)).slice(0, MAX_JOB_PAGES)
-  if (!found.total && !embedded.length) {
-    throw new Error(
-      renderPage
-        ? 'no job links found on that page, its sitemap or in a browser view'
-        : 'no job links found on that page or its sitemap (it may load its jobs with JavaScript)'
-    )
-  }
-  if (found.total && !found.matching.length && !embedded.length) {
-    // Not an error: the site has jobs, just none matching your keywords.
-    cache[cacheKey] = { fetchedAt: new Date(now).toISOString(), jobs: [] }
-    return { jobs: [], cached: false, method, linksFound: found.total }
-  }
-
-  const jobs = [...embedded.filter((j) => matchesKeywords(`${j.title} ${j.description.slice(0, 500)}`, keywords))]
-  const known = new Set(jobs.map((j) => j.url))
-  const getHtml = rendered ? renderPage : fetchText
-  const pages = await mapLimit(
-    targets.filter((u) => !known.has(u)),
-    rendered ? 2 : CONCURRENCY,
-    async (u) => {
-      const { text, url } = await getFirst(englishFirst(u), getHtml)
-      const read = readJobPage(text, url)
-      // An ad page can be empty in plain HTML and filled in by JavaScript.
-      if (!read.length && !rendered && renderPage) {
-        const page = await getFirst(englishFirst(u), renderPage)
-        return readJobPage(page.text, page.url)
-      }
-      return read
+  // A page that runs on a known platform is read through its feed. If that
+  // fails (e.g. a wrong guess), the other steps still run.
+  let platformError = null
+  const usePlatform = async (html) => {
+    const platform = readPlatform && !platformError && detectPlatform(html)
+    if (!platform) return null
+    try {
+      return done(await readPlatform(platform), `platform:${platform.ats}`, null)
+    } catch (err) {
+      platformError = err
+      return null
     }
-  )
-  for (const p of pages) if (p.ok) jobs.push(...p.value)
+  }
+  const hasMatches = (found) => found.matching.length > 0 || found.embedded.length > 0
 
-  cache[cacheKey] = { fetchedAt: new Date(now).toISOString(), jobs }
-  return { jobs, cached: false, method, linksFound: found.total }
+  // 1 + 2. plain page: known platform, then job links and next pages
+  const first = await tryGet(englishFirst(careersUrl), fetchText)
+  let fromPages = null
+  if (first) {
+    const viaPlatform = await usePlatform(first.text)
+    if (viaPlatform) return viaPlatform
+    fromPages = await linksFromPages(careersUrl, keywords, fetchText, first)
+    if (hasMatches(fromPages)) return finish(fromPages, 'pages', false)
+  }
+
+  // 3. hidden browser window (JavaScript sites)
+  let fromBrowser = null
+  if (renderPage) {
+    const shown = await tryGet(englishFirst(careersUrl), (u) => renderPage(u, { captureJson: true }))
+    if (shown) {
+      const viaPlatform = await usePlatform(shown.text)
+      if (viaPlatform) return viaPlatform
+      const json = bestJsonList(shown.json)
+      if (json) {
+        const items = await moreJsonPages(json)
+        const pageLinks = links(shown.text, shown.url)
+        const jobs = await jobsFromJson(items, shown.url, pageLinks, keywords)
+        return done(jobs, 'browser-json', items.length)
+      }
+      fromBrowser = await linksFromPages(careersUrl, keywords, renderPage, shown)
+      if (hasMatches(fromBrowser)) return finish(fromBrowser, 'browser', true)
+    }
+  }
+
+  // 4. sitemap, as a last resort (it can't know the filters in your link)
+  const fromSitemap = await linksFromSitemap(base, robots, keywords)
+  if (fromSitemap.matching.length) return finish({ ...fromSitemap, embedded: [] }, 'sitemap', false)
+
+  const total = Math.max(fromPages?.total || 0, fromBrowser?.total || 0, fromSitemap.total)
+  if (total) return done([], fromBrowser ? 'browser' : fromPages ? 'pages' : 'sitemap', total) // jobs, none matching your keywords
+  if (platformError) throw new Error(`its job platform couldn't be read (${platformError.message})`)
+  if (!first && !fromBrowser) throw new Error("couldn't open that page")
+  throw new Error(
+    renderPage
+      ? 'no job links found on that page, its sitemap or in a browser view'
+      : 'no job links found on that page or its sitemap (it may load its jobs with JavaScript)'
+  )
 }

@@ -3,7 +3,7 @@
 // what you paste) and the main process (to fetch).
 
 const RULES = [
-  { ats: 'greenhouse', re: /(?:job-)?boards(?:\.eu)?\.greenhouse\.io\/(?:embed\/job_board\?for=)?([\w-]+)/i },
+  { ats: 'greenhouse', re: /(?:job-)?boards(?:\.eu)?\.greenhouse\.io\/(?:embed\/job_board(?:\/js)?\?for=)?([\w-]+)/i },
   { ats: 'greenhouse', re: /boards-api(?:\.eu)?\.greenhouse\.io\/v1\/boards\/([\w-]+)/i },
   { ats: 'lever', re: /jobs(?:\.eu)?\.lever\.co\/([\w.-]+)/i },
   { ats: 'lever', re: /api(?:\.eu)?\.lever\.co\/v0\/postings\/([\w.-]+)/i },
@@ -15,8 +15,15 @@ const RULES = [
   { ats: 'smartrecruiters', re: /(?:careers|jobs)\.smartrecruiters\.com\/([\w-]+)/i },
   { ats: 'smartrecruiters', re: /api\.smartrecruiters\.com\/v1\/companies\/([\w-]+)/i },
   { ats: 'personio', re: /([\w-]+)\.jobs\.personio\.(de|com)/i },
-  { ats: 'teamtailor', re: /([\w-]+)\.teamtailor\.com/i }
+  { ats: 'teamtailor', re: /([\w-]+)\.teamtailor\.com/i },
+  // Workday: https://acme.wd3.myworkdayjobs.com/en-US/External?locationCountry=...
+  { ats: 'workday', re: /([\w-]+)\.(wd\d+)\.myworkdayjobs\.com\/(?:[a-z]{2}-[A-Z]{2}\/)?(?!wday\/)([\w-]+)/i },
+  { ats: 'workday', re: /([\w-]+)\.(wd\d+)\.myworkdayjobs\.com\/wday\/cxs\/[\w-]+\/([\w-]+)/i },
+  { ats: 'workday', re: /([\w-]+)\.(wd\d+)\.myworkdaysite\.com\/(?:[a-z]{2}-[A-Z]{2}\/)?recruiting\/[\w-]+\/([\w-]+)/i }
 ]
+
+// Words that are part of a platform's own URLs, never a company's board name.
+const NOT_A_SLUG = new Set(['embed', 'api', 'v0', 'v1', 'www', 'jobs', 'careers', 'boards', 'job-boards'])
 
 export const ATS_NAMES = {
   greenhouse: 'Greenhouse',
@@ -27,6 +34,7 @@ export const ATS_NAMES = {
   smartrecruiters: 'SmartRecruiters',
   personio: 'Personio',
   teamtailor: 'Teamtailor',
+  workday: 'Workday',
   web: 'Website'
 }
 
@@ -49,7 +57,9 @@ export function parseCareersUrl(url = '') {
   if (isBlockedSite(clean)) return null
   for (const { ats, re } of RULES) {
     const m = clean.match(re)
-    if (m) return { ats, slug: m[1], eu: /\.eu\./i.test(clean), tld: m[2] }
+    if (!m || NOT_A_SLUG.has(m[1].toLowerCase())) continue
+    if (ats === 'workday') return workday(clean, m)
+    return { ats, slug: m[1], eu: /\.eu\./i.test(clean), tld: m[2] }
   }
   try {
     const u = new URL(clean)
@@ -61,6 +71,48 @@ export function parseCareersUrl(url = '') {
     // not a URL
   }
   return null
+}
+
+// Workday career sites keep their filters in the query string
+// (?locationCountry=<id>&jobFamilyGroup=<id>); the job feed takes the same
+// filters as "appliedFacets".
+function workday(clean, m) {
+  const [match, tenant, dc, site] = m
+  const host = match.slice(0, match.toLowerCase().indexOf('.com') + 4).toLowerCase()
+  const facets = {}
+  let search = ''
+  const u = new URL(clean)
+  if (u.hostname.toLowerCase() === host) {
+    for (const [k, v] of u.searchParams) {
+      if (k === 'q') search = v
+      else (facets[k] ||= []).push(v)
+    }
+  }
+  return { ats: 'workday', slug: `${tenant}/${site}`, host, tenant, dc, site, facets, search }
+}
+
+// Finds a known job platform used by a company's own careers page, from the
+// links, iframes and scripts in its HTML (e.g. an embedded Greenhouse board or
+// "Apply" links to Workday). Returns the parsed platform, or null.
+export function detectPlatform(html = '') {
+  const counts = new Map()
+  // Unescape JSON-style "https:\/\/..." links found inside scripts first.
+  const text = String(html).replace(/\\\//g, '/')
+  for (const [raw] of text.matchAll(/https?:\/\/[^\s"'<>)\\`]+/gi)) {
+    const url = raw.replace(/&amp;/g, '&')
+    let parsed
+    try {
+      parsed = parseCareersUrl(url)
+    } catch {
+      continue
+    }
+    if (!parsed || parsed.ats === 'web') continue
+    const key = `${parsed.ats}:${parsed.slug.toLowerCase()}`
+    const prev = counts.get(key)
+    counts.set(key, { parsed: prev?.parsed || parsed, n: (prev?.n || 0) + 1 })
+  }
+  const best = [...counts.values()].sort((a, b) => b.n - a.n)[0]
+  return best ? best.parsed : null
 }
 
 // Feed URLs to try in order (EU-hosted boards live on a different domain).

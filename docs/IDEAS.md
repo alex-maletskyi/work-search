@@ -9,6 +9,8 @@
 - **Profile saves with the button** (no autosave).
 - **Exclude words** remove a job only when the word is in the title.
 - **Website reader built ourselves**, not with Crawlee: small need, no extra packages, Electron already has a browser.
+- **Universal reader**: read the JSON a careers page loads itself instead of site-by-site code. Built on a separate branch so main stays safe.
+- **SuccessFactors**: no standard public feed, so it goes through the generic reader.
 - **Working rule**: every code change is confirmed with Alex first.
 
 ## Open

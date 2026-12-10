@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import { companies } from '../src/main/sources/companies.js'
-import { readCareersWebsite, linkKeywords, setPageRenderer } from '../src/main/sources/webpage.js'
+import { readCareersWebsite, linkKeywords, setPageRenderer, englishFirst, clearRobotsCache } from '../src/main/sources/webpage.js'
 import { parseRobots } from '../src/main/robots.js'
 
 // --- sample pages -----------------------------------------------------------
@@ -72,9 +72,42 @@ const SITE = {
   'https://acme.teamtailor.com/jobs.rss?per_page=200': `<?xml version="1.0"?><rss xmlns:tt="https://teamtailor.com/locations"><channel><item><title>Frontend Engineer</title><description><![CDATA[<p>Vue and JavaScript.</p>]]></description><pubDate>Tue, 01 Dec 2026 10:00:00 +0000</pubDate><link>https://acme.teamtailor.com/jobs/1-frontend</link><guid>tt-1</guid><remoteStatus>hybrid</remoteStatus><tt:locations><tt:location><tt:city>Ghent</tt:city><tt:country>Belgium</tt:country></tt:location></tt:locations></item></channel></rss>`
 }
 
+// Careers page with an embedded Greenhouse board
+SITE['https://embed.example/careers'] = page('<div id="grnhse_app"></div><script src="https://boards.greenhouse.io/embed/job_board/js?for=acmebe"></script>')
+SITE['https://boards-api.greenhouse.io/v1/boards/acmebe/jobs?content=true'] = JSON.stringify({ jobs: [
+  { id: 1, title: 'Front-end Developer', location: { name: 'Brussels' }, content: '&lt;p&gt;React&lt;/p&gt;', absolute_url: 'https://embed.example/careers?gh_jid=1', updated_at: '2026-12-01T00:00:00Z' }] })
+
+// Capgemini-style JavaScript search: the list comes from a JSON API on
+// another host, filtered by the link's query string, 2 per page.
+const CAPG = 'https://www.capg.example/be-en/careers/job-search/?page=1&size=2&location=Diegem'
+SITE[CAPG] = '<!DOCTYPE html><html><head><title>Job search</title></head><body><div id="app">Loading...</div></body></html>'
+SITE['https://api.capg.example/jobs?page=2&size=2&location=Diegem'] = JSON.stringify({ total: 3, data: [
+  { id: '3', title: 'React Developer', location: 'Diegem', url: 'https://www.capg.example/be-en/jobs/3-en_GB+react', description: adText() }] })
+SITE['https://www.capg.example/be-en/jobs/609571-en_GB+fe'] = ad('Junior Front-end Developer', 'Diegem, Belgium')
+const capgFirstPage = {
+  url: 'https://api.capg.example/jobs?page=1&size=2&location=Diegem',
+  method: 'GET',
+  headers: { Accept: 'application/json' },
+  body: JSON.stringify({ total: 3, data: [
+    { id: '609570', title: 'Junior Finance SAP Consultant', location: 'Diegem', url: '/be-en/jobs/609570-en_GB+sap_btp' },
+    { id: '609571', title: 'Junior Front-end Developer', location: 'Diegem' }] })
+}
+// What the browser shows: the list, with links carrying the ad id
+const capgRendered = page('<a href="/be-en/jobs/609570-en_GB+sap_btp">Junior Finance SAP Consultant Diegem</a><a href="/be-en/jobs/609571-en_GB+fe">Junior Front-end Developer Diegem</a>')
+
+// Server-rendered page with filters in the link, plus a sitemap listing every ad
+SITE['https://filters.example/jobs?city=Brussels'] = page('<a href="/jobs/react-developer-1">React Developer</a>')
+SITE['https://filters.example/jobs/react-developer-1'] = ad('React Developer', 'Brussels')
+SITE['https://filters.example/sitemap.xml'] = '<urlset><url><loc>https://filters.example/jobs/web-developer-paris</loc></url></urlset>'
+
+// Ads on a company subdomain
+SITE['https://www.sub.example/careers'] = page('<a href="https://careers.sub.example/jobs/frontend-developer-9">Frontend Developer</a><a href="https://www.other.example/jobs/web-developer">Elsewhere</a>')
+SITE['https://careers.sub.example/jobs/frontend-developer-9'] = ad('Frontend Developer', 'Brussels')
+
 let calls
 beforeEach(() => {
   calls = []
+  clearRobotsCache()
   globalThis.fetch = async (url) => {
     const u = String(url)
     calls.push(u)
@@ -171,6 +204,57 @@ describe('generic careers page reader', () => {
     }
   })
 
+  it('uses the job platform a careers page is built on', async () => {
+    const { jobs } = await run([{ name: 'Embed', url: 'https://embed.example/careers' }])
+    expect(jobs).toHaveLength(1)
+    expect(jobs[0]).toMatchObject({ title: 'Front-end Developer', location: 'Brussels', company: 'Embed' })
+    expect(calls).toContain('https://boards-api.greenhouse.io/v1/boards/acmebe/jobs?content=true')
+  })
+
+  it('reads the JSON job list of a JavaScript search page, keeping the link filters', async () => {
+    const rendered = []
+    setPageRenderer(async (url, opts = {}) => {
+      rendered.push(url)
+      if (url === CAPG) return { text: capgRendered, url, json: opts.captureJson ? [capgFirstPage, { url: 'https://www.capg.example/menu.json', method: 'GET', body: '{"items":[{"title":"Home","url":"/"}]}' }] : undefined }
+      return { text: SITE[url], url }
+    })
+    try {
+      const { jobs, method, linksFound } = await readCareersWebsite(CAPG, { keywords })
+      expect(method).toBe('browser-json')
+      expect(linksFound).toBe(3)
+      // Page 2 asked with the same filters; the SAP ad has no keyword so is never opened
+      expect(calls).toContain('https://api.capg.example/jobs?page=2&size=2&location=Diegem')
+      expect(calls).not.toContain('https://www.capg.example/be-en/jobs/609570-en_GB+sap_btp')
+      expect(jobs.map((j) => j.title).sort()).toEqual(['Junior Front-end Developer', 'React Developer'])
+      const fe = jobs.find((j) => j.title === 'Junior Front-end Developer')
+      // Item without a link: matched to the page link by its id, then read from its ad page
+      expect(fe.url).toBe('https://www.capg.example/be-en/jobs/609571-en_GB+fe')
+      expect(fe.description).toContain('junior developer')
+      // Item with enough text is used as is, without opening its page
+      expect(calls).not.toContain('https://www.capg.example/be-en/jobs/3-en_GB+react')
+      expect(rendered).toEqual([CAPG])
+    } finally {
+      setPageRenderer(null)
+    }
+  })
+
+  it('reads the page in your link before the sitemap, so its filters count', async () => {
+    const { jobs, method } = await readCareersWebsite('https://filters.example/jobs?city=Brussels', { keywords })
+    expect(method).toBe('pages')
+    expect(jobs.map((j) => j.title)).toEqual(['React Developer'])
+    expect(calls).not.toContain('https://filters.example/sitemap.xml')
+  })
+
+  it('follows ads on the same company subdomains, not other sites', async () => {
+    const { jobs } = await readCareersWebsite('https://www.sub.example/careers', { keywords })
+    expect(jobs.map((j) => j.url)).toEqual(['https://careers.sub.example/jobs/frontend-developer-9'])
+  })
+
+  it('treats region-first paths like /be-en/ as English', () => {
+    expect(englishFirst('https://www.capg.example/be-en/jobs/1')).toEqual(['https://www.capg.example/be-en/jobs/1'])
+    expect(englishFirst('https://www.capg.example/be-nl/jobs/1')).toEqual(['https://www.capg.example/jobs/1', 'https://www.capg.example/be-nl/jobs/1'])
+  })
+
   it('explains what went wrong', async () => {
     await expect(readCareersWebsite('https://spa.example/careers', { keywords })).rejects.toThrow(/no job links found .*JavaScript/)
     await expect(readCareersWebsite('https://private.example/careers', { keywords })).rejects.toThrow(/robots\.txt/)
@@ -190,6 +274,41 @@ describe('generic careers page reader', () => {
     expect(calls.length).toBe(before)
     expect(again.jobs.length).toBe(2)
     expect(again.jobs.every((j) => j.url && j.title)).toBe(true)
+  })
+})
+
+describe('Workday', () => {
+  it('searches each role with the link filters, then reads matching ads only', async () => {
+    const posts = []
+    const listing = [
+      { title: 'Junior Frontend Developer', externalPath: '/job/Brussels/Junior-Frontend-Developer_R1', locationsText: 'Brussels' },
+      { title: 'Payroll Specialist', externalPath: '/job/Brussels/Payroll_R2', locationsText: 'Brussels' }
+    ]
+    globalThis.fetch = async (url, options = {}) => {
+      const u = String(url)
+      calls.push(u)
+      const json = (body) => new Response(JSON.stringify(body), { status: 200 })
+      if (u.endsWith('/robots.txt')) return new Response('', { status: 404 })
+      if (u === 'https://acme.wd3.myworkdayjobs.com/wday/cxs/acme/External/jobs') {
+        const body = JSON.parse(options.body)
+        posts.push(body)
+        return json({ total: 2, jobPostings: body.offset ? [] : listing })
+      }
+      if (u === 'https://acme.wd3.myworkdayjobs.com/wday/cxs/acme/External/job/Brussels/Junior-Frontend-Developer_R1') {
+        return json({ jobPostingInfo: { title: 'Junior Frontend Developer', jobDescription: '<p>React and CSS.</p>', location: 'Brussels', startDate: '2026-12-01', externalUrl: 'https://acme.wd3.myworkdayjobs.com/External/job/Brussels/Junior-Frontend-Developer_R1', jobReqId: 'R1', remoteType: 'Hybrid' } })
+      }
+      return new Response('not found', { status: 404 })
+    }
+    const { jobs, warnings } = await companies.search({
+      profile: { roles: ['Junior Front-end Developer'], skills: ['React'], companies: [{ name: 'Acme', url: 'https://acme.wd3.myworkdayjobs.com/en-US/External?locationCountry=be1' }] },
+      cache: {},
+      now: Date.now()
+    })
+    expect(warnings).toEqual([])
+    expect(posts[0]).toEqual({ appliedFacets: { locationCountry: ['be1'] }, limit: 20, offset: 0, searchText: 'Front-end Developer' })
+    expect(jobs).toHaveLength(1)
+    expect(jobs[0]).toMatchObject({ title: 'Junior Frontend Developer', location: 'Brussels', description: 'React and CSS.', remote: false })
+    expect(calls.some((c) => c.includes('Payroll'))).toBe(false)
   })
 })
 
