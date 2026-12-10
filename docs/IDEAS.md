@@ -11,6 +11,8 @@
 - **Website reader built ourselves**, not with Crawlee: small need, no extra packages, Electron already has a browser.
 - **Universal reader**: read the JSON a careers page loads itself instead of site-by-site code. Built on a separate branch so main stays safe.
 - **SuccessFactors**: no standard public feed, so it goes through the generic reader.
+- **Unreadable ads**: kept as title + link ("Text not read") instead of dropped. No skill score or language check for those.
+- **Branches**: new work goes on its own branch; one pull request into main once tested.
 - **Working rule**: every code change is confirmed with Alex first.
 
 ## Open
