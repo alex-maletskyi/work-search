@@ -19,7 +19,7 @@ _Last updated: 10 Dec 2026_
 - Alex tests `reader-js-ads-and-status` on Odoo, Capgemini, Deloitte, then one pull request into main.
 
 ## Next
-- Keyword search in the Search tab (to discuss in detail).
+- "All ads" search (parked, see reminder at the top of IDEAS.md).
 
 ## Known issues
 - Jooble only returns a short preview of each ad.

@@ -1,5 +1,7 @@
 # Ideas & decisions
 
+> **Reminder (parked 10 Dec): "All ads" search.** Keep every ad title + link a scan sees, not only profile matches. Search bar gets a **My matches / All ads** switch, so e.g. "SAP" finds any ad. A **Read this ad** button fetches the full text on demand. Optional: also ask Jooble for the typed word (1 of 100 daily calls). Trade-offs: only your companies + sources, link filters still apply, no score or language check until opened.
+
 ## Decided
 - **No LinkedIn / Indeed scraping**: their terms forbid it. Refused in the app.
 - **No AI or token usage**: plain keyword matching only.
@@ -16,5 +18,4 @@
 - **Working rule**: every code change is confirmed with Alex first.
 
 ## Open
-- **Keyword search in the Search tab**: search by any keyword or title (e.g. "business"), separate from profile matches. Details to discuss.
 - **AI page reading as a last fallback**: parked, conflicts with the no-AI rule.
