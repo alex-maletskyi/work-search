@@ -63,6 +63,15 @@ export function linkKeywords({ roles = [], skills = [] } = {}, extra = []) {
   return [...words].filter((w) => w.length > 1)
 }
 
+// Query parameters that identify an ad (Accenture: jobdetails?id=R00362834_en&title=…).
+// Everything else (filters, utm_… tracking) is dropped from ad links.
+const AD_PARAM = /^(id|jobid|job_id|job|jid|gh_jid|jobreqid|reqid|req|requisitionid|requisition_id|vacancy|vacancyid|vacancy_id|posting|postingid|position|positionid|ref|jobref|reference|code|title|jobtitle)$/i
+function keepAdParams(url) {
+  for (const key of [...url.searchParams.keys()]) if (!AD_PARAM.test(key)) url.searchParams.delete(key)
+  url.searchParams.sort()
+  return url
+}
+
 // "/de_DE/jobs/full-stack-developer-559" -> "full stack developer 559"
 function slugText(url) {
   let path = url.pathname
@@ -71,7 +80,7 @@ function slugText(url) {
   } catch {
     // keep raw path
   }
-  return path.replace(/[-_/+.]+/g, ' ')
+  return `${path} ${[...url.searchParams.values()].join(' ')}`.replace(/[-_/+.]+/g, ' ')
 }
 
 export function matchesKeywords(text, keywords) {
@@ -117,7 +126,7 @@ function dedupeByLocale(urls, base) {
   }
   const best = new Map()
   for (const u of urls) {
-    const key = stripLocale(u.pathname.replace(/\/$/, ''))
+    const key = stripLocale(u.pathname.replace(/\/$/, '')) + u.search
     const prev = best.get(key)
     if (!prev || score(u) > score(prev)) best.set(key, u)
   }
@@ -147,12 +156,18 @@ async function getFirst(urls, getHtml) {
   throw lastErr
 }
 
+// Site links that are never job ads, whatever their address.
+const NOT_AN_AD_TEXT = /^(click here|here)$|privacy|cookie|terms (of|and)|disclaimer|accessibility|statement|policy|sitemap/i
+// Footers and menus hold site links (privacy, careers sections), not ads.
+const withoutMenus = (html) => String(html).replace(/<(footer|nav)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ')
+
 export function findJobLinks(html, pageUrl, keywords = null) {
   const base = new URL(pageUrl)
   const found = []
-  for (const { url, text, heading } of links(html, pageUrl)) {
+  for (const { url, text, heading } of links(withoutMenus(html), pageUrl)) {
     url.hash = ''
-    url.search = ''
+    keepAdParams(url)
+    if (NOT_AN_AD_TEXT.test(text)) continue
     if (!isJobUrl(url, base)) continue
     found.push({ url, text, heading })
   }
@@ -196,7 +211,7 @@ export function robotsFor(origin) {
 }
 const allowedByRobots = async (url) => {
   const u = new URL(url)
-  return (await robotsFor(u.origin)).allowed(u.pathname)
+  return (await robotsFor(u.origin)).allowed(u.pathname + u.search)
 }
 
 // Job ad URLs listed in the site's sitemap(s) that sit under the careers page.
@@ -223,7 +238,7 @@ async function linksFromSitemap(base, robots, keywords) {
     }
     for (const loc of locs) {
       try {
-        const u = new URL(loc)
+        const u = keepAdParams(new URL(loc))
         u.hash = ''
         if (isJobUrl(u, base)) urls.push(u)
       } catch {
@@ -250,7 +265,8 @@ async function linksFromPages(startUrl, keywords, getHtml, firstPage = null) {
     let page
     try {
       if (visited.size === 1) page = firstPage || (await getFirst(englishFirst(pageUrl), getHtml))
-      else page = await getHtml(pageUrl)
+      else if (await allowedByRobots(pageUrl)) page = await getHtml(pageUrl)
+      else continue
     } catch (err) {
       if (visited.size === 1) throw err
       continue
@@ -294,6 +310,20 @@ function redirectedAway(requested, final) {
   return a !== b && b.length < a.length
 }
 
+// Words found in nearly every job ad (English, Dutch, French). A page read
+// from its text must have at least two of them, so site pages (a privacy
+// statement, a "value report") aren't taken for ads.
+const AD_WORDS = [
+  /responsibilit/i, /requirement/i, /qualification/i, /your profile|the profile|profile:/i, /your role|the role|about the (job|role)/i,
+  /what you('|’)ll do|you will|you('|’)ll be/i, /we offer|what we offer|our offer|benefits/i, /experience/i, /skills/i,
+  /\bapply\b|application/i, /full[- ]time|part[- ]time|permanent|contract/i, /looking for|we are hiring|join (our|the) team/i,
+  /functie|profiel|vereisten|ervaring|solliciteer|aanbod/i, /profil recherché|exigences|expérience|postuler|nous offrons|vos missions/i
+]
+const readsLikeAd = (text) => AD_WORDS.filter((re) => re.test(text)).length >= 2
+
+// A page that was read fine but is not a job ad.
+const NOT_AD = Object.freeze([])
+
 // One ad page -> jobs. `hint` is the title shown in the job list, used to
 // pick the right heading. Ads read from page text (no structured data) are
 // marked `fromText`.
@@ -310,6 +340,7 @@ function readJobPage(html, pageUrl, { hint = '', requested = '' } = {}) {
   const title = pageTitle(html, hint)
   const description = mainText(html)
   if (!title || description.length < 300) return []
+  if (!readsLikeAd(description)) return NOT_AD
   return [{ rawId: pageUrl, title, location: textLocation(html), remote: false, description, url: pageUrl, postedAt: null, fromText: true }]
 }
 
@@ -388,15 +419,18 @@ async function readAdPages(targets, { preferBrowser = false } = {}) {
       const shown = await tryGet(englishFirst(url), renderPage)
       const read = shown ? readJobPage(shown.text, shown.url, opts) : []
       if (read.length) return read
+      if (read === NOT_AD) return { notAd: true }
       // On a JavaScript site the plain page is only a shell (title + site
       // text), not the ad: keep just its title rather than the wrong text.
       if (preferBrowser) return { titleOnly: plainRead[0]?.title || '' }
     }
+    if (plainRead === NOT_AD) return { notAd: true }
     return plainRead
   })
   const results = pages.map((p, i) => {
     const read = p.ok && Array.isArray(p.value) ? p.value : []
     if (read.length) return read
+    if (p.ok && p.value?.notAd) return [] // read fine, but it isn't a job ad
     const { url, location = '' } = targets[i]
     const title = targets[i].title || (p.ok && p.value.titleOnly) || ''
     return title ? [{ rawId: url, title, location, remote: false, description: '', url, postedAt: null, unread: true }] : []
@@ -452,14 +486,22 @@ export async function readCareersWebsite(careersUrl, ctx = {}) {
 
   const base = new URL(careersUrl)
   const robots = await robotsFor(base.origin)
-  if (!robots.allowed(base.pathname)) throw new Error("this site's robots.txt doesn't allow reading its careers page")
+  // robots.txt rules can cover the "?…" part of a link (e.g. Accenture's
+  // "Disallow: */careers/jobsearch?"), so the whole link is checked.
+  if (!robots.allowed(base.pathname + base.search)) {
+    throw new Error(
+      base.search && robots.allowed(base.pathname)
+        ? "this site's robots.txt doesn't allow reading that link with its filters (the ?… part). Try the same page without them"
+        : "this site's robots.txt doesn't allow reading its careers page"
+    )
+  }
 
   const done = (jobs, method, linksFound) => {
     cache[cacheKey] = { fetchedAt: new Date(now).toISOString(), jobs, method, linksFound }
     return { jobs, cached: false, method, linksFound }
   }
   // Embedded ads with structured data, plus ads read from their own pages.
-  const finish = async (found, method, rendered) => {
+  const readFound = async (found, rendered) => {
     const jobs = found.embedded.filter((j) => matchesKeywords(`${j.title} ${j.description.slice(0, 500)}`, keywords))
     const known = new Set(jobs.map((j) => j.url))
     const targets = found.matching
@@ -467,8 +509,9 @@ export async function readCareersWebsite(careersUrl, ctx = {}) {
       .slice(0, MAX_JOB_PAGES)
       .map((url) => ({ url, title: found.titles?.[url] || '' }))
     jobs.push(...(await readAdPages(targets, { preferBrowser: rendered })).flat())
-    return done(jobs, method, found.total)
+    return jobs
   }
+  const finish = async (found, method, rendered) => done(await readFound(found, rendered), method, found.total)
   // A page that runs on a known platform is read through its feed. If that
   // fails (e.g. a wrong guess), the other steps still run.
   let platformError = null
@@ -491,7 +534,11 @@ export async function readCareersWebsite(careersUrl, ctx = {}) {
     const viaPlatform = await usePlatform(first.text)
     if (viaPlatform) return viaPlatform
     fromPages = await linksFromPages(careersUrl, keywords, fetchText, first)
-    if (hasMatches(fromPages)) return finish(fromPages, 'pages', false)
+    if (hasMatches(fromPages)) {
+      const jobs = await readFound(fromPages, false)
+      // Links that only looked like ads (site pages): try the browser view too.
+      if (jobs.length || !renderPage) return done(jobs, 'pages', fromPages.total)
+    }
   }
 
   // 3. hidden browser window (JavaScript sites)

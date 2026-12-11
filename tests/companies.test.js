@@ -121,6 +121,23 @@ SITE['https://deloitte.example/en_US/careers/JobDetail/React-Engineer/12006'] = 
 SITE['https://deloitte.example/en_US/careers/JobDetail/Web-Developer/12007'] = { redirect: 'https://deloitte.example/' }
 SITE['https://deloitte.example/'] = page(`<h1>Welcome to Deloitte</h1><p>${adText()}</p>`)
 
+// Accenture-style: robots.txt forbids the filtered search, the plain page only
+// has site links, the browser view lists ads that differ only by ?id=
+const ACC = 'https://www.acc.example/be-en/careers/jobsearch'
+SITE['https://www.acc.example/robots.txt'] = 'User-agent: *\nDisallow: */careers/jobsearch?\nDisallow: /*utm_source\n'
+SITE[ACC] = page(
+  `<a href="/be-en/careers/local/software-engineering-careers">Software engineering careers</a><a href="/be-en/careers/local/notice">Click here</a>`
+) .replace('<footer>Footer</footer>', '<footer><a href="/be-en/careers/local/recruitment-privacy-statement">Recruitment and Hiring Privacy Statement</a></footer>')
+SITE['https://www.acc.example/be-en/careers/local/software-engineering-careers'] = page(`<h1>Software engineering at Acc</h1><p>${'Our people shape the future of technology with clients around the world, building a better tomorrow together. '.repeat(5)}</p>`)
+const accAd = (title) => page(`<h1>${title}</h1><p>Brussels</p><h2>Your profile</h2><p>${adText()}</p>`)
+SITE['https://www.acc.example/be-en/careers/jobdetails?id=R001_en&title=Frontend+Developer'] = accAd('Frontend Developer')
+SITE['https://www.acc.example/be-en/careers/jobdetails?id=R002_en&title=React+Developer'] = accAd('React Developer')
+const accRendered = page(
+  '<a href="/be-en/careers/jobdetails?id=R001_en&title=Frontend+Developer&utm_source=list">Frontend Developer</a>' +
+  '<a href="/be-en/careers/jobdetails?id=R002_en&title=React+Developer">React Developer</a>' +
+  '<a href="/be-en/careers/jobdetails?id=R003_en&title=Payroll+Officer">Payroll Officer</a>'
+)
+
 // Server-rendered page with filters in the link, plus a sitemap listing every ad
 SITE['https://filters.example/jobs?city=Brussels'] = page('<a href="/jobs/react-developer-1">React Developer</a>')
 SITE['https://filters.example/jobs/react-developer-1'] = ad('React Developer', 'Brussels')
@@ -331,6 +348,34 @@ describe('generic careers page reader', () => {
     for (const n of [1, 2, 3]) SITE[`https://same.example/jobs/${n}`] = same(n)
     const { jobs } = await readCareersWebsite('https://same.example/jobs', { keywords })
     expect(jobs.map((j) => j.title).sort()).toEqual(['Frontend Developer', 'React Developer', 'Web Developer'])
+  })
+
+  it('checks robots.txt against the whole link, including its ?… part', async () => {
+    await expect(readCareersWebsite(`${ACC}?ct=Brussels`, { keywords })).rejects.toThrow(/with its filters/)
+  })
+
+  it('skips site links that only look like ads, then reads the browser view; ads keep their ?id=', async () => {
+    const rendered = []
+    setPageRenderer(async (url) => {
+      rendered.push(url)
+      if (url === ACC) return { text: accRendered, url, json: [] }
+      return { text: SITE[url], url }
+    })
+    try {
+      const { jobs, method } = await readCareersWebsite(ACC, { keywords })
+      expect(method).toBe('browser')
+      expect(jobs.map((j) => j.title).sort()).toEqual(['Frontend Developer', 'React Developer'])
+      // the tracking part is dropped, the id and title are kept
+      expect(jobs.map((j) => j.url).sort()).toEqual([
+        'https://www.acc.example/be-en/careers/jobdetails?id=R001_en&title=Frontend+Developer',
+        'https://www.acc.example/be-en/careers/jobdetails?id=R002_en&title=React+Developer'
+      ])
+      expect(calls).not.toContain('https://www.acc.example/be-en/careers/local/notice') // "Click here"
+      expect(calls).not.toContain('https://www.acc.example/be-en/careers/local/recruitment-privacy-statement') // footer
+      expect(calls.some((c) => c.includes('Payroll'))).toBe(false) // no keyword
+    } finally {
+      setPageRenderer(null)
+    }
   })
 
   it('reads the page in your link before the sitemap, so its filters count', async () => {
