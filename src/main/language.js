@@ -49,7 +49,13 @@ export function checkLanguage(title = '', description = '') {
   let required = false
   let optional = false
   for (const s of sentences) {
-    if (OPTIONAL_NEAR.test(s)) { optional = true; continue }
+    if (OPTIONAL_NEAR.test(s)) {
+      optional = true
+      // "Fluent in English and Dutch, French is a plus": the "plus" part only
+      // covers its own clause, so check the other clauses on their own.
+      if (s.split(/,|\bwhile\b|\bbut\b/).some((c) => !OPTIONAL_NEAR.test(c) && (REQUIRED_NEAR.test(c) || BILINGUAL.test(c)))) required = true
+      continue
+    }
     if (REQUIRED_NEAR.test(s) || BILINGUAL.test(s)) required = true
   }
   return { english, requiresOtherLanguage: required, otherLanguageOptional: optional, lang }

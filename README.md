@@ -30,7 +30,7 @@ No AI, no tokens, no scraping. It only uses official job APIs, and everything is
 | Source | Key | Notes |
 | --- | --- | --- |
 | [Jooble](https://be.jooble.org/api/about) | Free, 100 requests/day | Ask for a **Belgium** key. Aggregates Jobat, Indeed and others. Returns a short preview of each ad. |
-| **Company pages** | None | Careers pages of companies you choose. Greenhouse, Lever, Ashby, Recruitee, Workable, SmartRecruiters, Personio and Teamtailor are read through their public feeds. Any other site (e.g. Odoo) goes through the website reader below. LinkedIn, Indeed and similar boards are refused because their terms forbid it. |
+| **Company pages** | None | Careers pages of companies you choose. Greenhouse, Lever, Ashby, Recruitee, Workable, SmartRecruiters, Personio, Teamtailor and Workday are read through their public feeds. Any other site (e.g. Odoo) goes through the website reader below. LinkedIn, Indeed and similar boards are refused because their terms forbid it. |
 | [Arbeitnow](https://www.arbeitnow.com/blog/job-board-api) | None | EU tech jobs; only Belgian and remote ones are kept. |
 | [Remotive](https://remotive.com/remote-jobs/api) | None | Remote software jobs open to Europe. Cached for 6 hours to respect their limit of a few calls per day. Jobs credited to Remotive with a link back, as their terms ask. |
 
@@ -40,12 +40,15 @@ The Jooble key stays in the local data file. When the same job appears on Jooble
 
 ## Website reader (other careers sites)
 
-For a careers page that isn't on a known platform, the reader finds job ad links by trying, in order:
-1. the site's **sitemap.xml** (handles numbered pages without visiting them)
-2. the careers page and its **next pages** (page 2, 3…, max 10)
-3. the same pages in a **hidden browser window** for sites that load jobs with JavaScript
+For any other careers link (e.g. Odoo, Capgemini) the reader tries, in order:
+1. a **known platform** behind the page (an embedded Greenhouse board, Workday "Apply" links…), read through its feed
+2. the page itself and its **next pages** (page 2, 3…, max 10)
+3. a **hidden browser window** for JavaScript sites: it picks out the **JSON job list** the page loads in the background and asks for its next pages the same way, so the filters in your link (location, level…) still apply. Otherwise it reads the links on the finished page
+4. the site's **sitemap.xml**, as a last resort
 
-It only opens ad links whose text or URL contains one of your roles, skills or a tech word (developer, engineer, frontend…), max 60 per company. Ads are read from their schema.org `JobPosting` data when present, otherwise from the page heading and text. Same site only, robots.txt respected (wildcards included), cached 12 hours.
+It only opens ads whose title, link text or URL contains one of your roles, skills or a tech word (developer, engineer, frontend…), max 60 per company. Ads are read from their schema.org `JobPosting` data (the format Google for Jobs uses) when present, otherwise from the page heading and text. On JavaScript sites the ads are opened in the hidden browser too; an ad that still can't be read is kept with its title and link, marked "Text not read". After a scan, **Company pages** in the summary shows how each company was read and how many ads matched, or why it failed. Company subdomains count as the same site. robots.txt is respected (wildcards included) and results are cached 12 hours. Sites behind a bot check or a login can't be read.
+
+Workday: the app searches each of your roles (and keeps the filters in the link), then reads only the ads whose title matches.
 
 ## Run it
 
@@ -65,9 +68,10 @@ Data lives in one JSON file in the app's user-data folder (on Windows `%APPDATA%
 ```
 src/main/          Electron main process (Node)
   sources/         one file per job source, each returns the same job shape
-src/shared/ats.js  detects the job platform behind a careers URL
-  sources/webpage.js  website reader (sitemap, next pages, keyword links)
-  render.js        hidden browser window for JavaScript pages
+src/shared/ats.js  detects the job platform behind a careers URL or page
+  sources/webpage.js  website reader (platform, pages, JSON list, sitemap)
+  jobjson.js       finds and pages through job lists in a site's JSON
+  render.js        hidden browser window, records the JSON a page loads
   robots.js        robots.txt rules
   markup.js        small HTML/XML helpers
   language.js      English-only filter

@@ -70,7 +70,15 @@ export default function JobDetail({ job, onStatus, onClose }) {
       <div className="small-label">
         {job.sourceName} · posted {timeAgo(job.postedAt)} {job.salary && `· ${job.salary}`}
       </div>
-      <div className="description">{job.description || 'No description provided. Open the ad to read it.'}</div>
+      {!(job.unread && !job.description) && (
+        <div className="description">{job.description || 'No description provided. Open the ad to read it.'}</div>
+      )}
+      {job.unread && (
+        <p className="notice subtle small">
+          The app couldn't read this ad's text, only its title and link. Open the ad to read it, and check its language
+          requirements yourself.
+        </p>
+      )}
       {job.source === 'jooble' && (
         <p className="muted small">Jooble only shares a short preview. Open the ad for the full text.</p>
       )}

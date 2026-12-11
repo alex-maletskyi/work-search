@@ -9,6 +9,7 @@ export default function JobCard({ job, selected, onSelect }) {
           {job.isNew && <span className="pill new">New</span>}
           {job.status === 'saved' && <span className="pill saved">Saved</span>}
           {job.status === 'applied' && <span className="pill applied">Applied</span>}
+          {job.unread && <span className="pill unread" title="The ad's text couldn't be read. Open the link.">Text not read</span>}
         </div>
         <div className={scoreClass(job.score)} title="Match score">
           {job.score}
