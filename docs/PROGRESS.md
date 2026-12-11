@@ -15,6 +15,8 @@ _Last updated: 11 Dec 2026_
 - **Reader fixes** (issue #4): ads whose text loads by JavaScript are read in the hidden browser; unreadable ads kept as title + link ("Text not read"); page links used when a JSON list is unusable; per-company status in the scan summary; "English and Dutch, French is a plus" now counts as needing Dutch.
 - **Ad titles and locations** (issue #1): logo headings like "Deloitte Home Page" skipped, the job list's title preferred, "Primary Location: …" lines read, ads that redirect to the home page kept as title + link.
 
+- **robots.txt and site links** (issue #9): robots.txt checked against the full link incl. `?…` (Accenture forbids its filtered search); footer/menu and "Privacy statement"-type links no longer taken as ads; pages must read like an ad; ad links keep `?id=`.
+
 ## In progress
 - Nothing. Issues #1, #3 and #4 merged into main through PR #2 (11 Dec). Tested on Odoo, Capgemini, Deloitte, KPMG.
 
@@ -23,4 +25,5 @@ _Last updated: 11 Dec 2026_
 
 ## Known issues
 - Jooble only returns a short preview of each ad.
+- Long job lists (e.g. Accenture without filters, ~100 pages): only the first 10 pages are read.
 - Website results are cached 12h, even after the reader's code changes. Workaround: add a skill to force a fresh read.
