@@ -107,6 +107,20 @@ const jsAdsRendered = {
   // 102-react never finishes loading in the browser either
 }
 
+// Avature-style (Deloitte): the page's h1 is the logo link, the job title is
+// an h2 / og:title, and the location is a "Primary Location" line.
+const avatureAd = (title, place) => `<!DOCTYPE html><html><head><title>${title} - - 12005 - Deloitte</title><meta property="og:title" content="${title}"></head><body>
+  <h1><a href="/"><span>Deloitte Home Page</span></a></h1>
+  <div class="article"><h2>${title}</h2><dl><dt>Primary Location</dt><dd>${place}</dd><dt>Job Type</dt><dd>Full-time</dd></dl><p>${adText()}</p></div></body></html>`
+SITE['https://deloitte.example/en_US/careers/SearchJobs/?4240=6037&jobRecordsPerPage=18'] = page(
+  ['12005/Frontend-Developer', '12006/React-Engineer', '12007/Web-Developer'].map((p) => `<a href="/en_US/careers/JobDetail/${p.split('/')[1]}/${p.split('/')[0]}">${p.split('/')[1].replace('-', ' ')}</a>`).join('')
+)
+SITE['https://deloitte.example/en_US/careers/JobDetail/Frontend-Developer/12005'] = avatureAd('Frontend Developer', 'Zaventem')
+SITE['https://deloitte.example/en_US/careers/JobDetail/React-Engineer/12006'] = avatureAd('React Engineer', 'Brussels')
+// This one sends automated visitors to the home page
+SITE['https://deloitte.example/en_US/careers/JobDetail/Web-Developer/12007'] = { redirect: 'https://deloitte.example/' }
+SITE['https://deloitte.example/'] = page(`<h1>Welcome to Deloitte</h1><p>${adText()}</p>`)
+
 // Server-rendered page with filters in the link, plus a sitemap listing every ad
 SITE['https://filters.example/jobs?city=Brussels'] = page('<a href="/jobs/react-developer-1">React Developer</a>')
 SITE['https://filters.example/jobs/react-developer-1'] = ad('React Developer', 'Brussels')
@@ -123,10 +137,15 @@ beforeEach(() => {
   globalThis.fetch = async (url) => {
     const u = String(url)
     calls.push(u)
-    const body = SITE[u]
+    let body = SITE[u]
+    let finalUrl = u
+    if (body?.redirect) {
+      finalUrl = body.redirect
+      body = SITE[finalUrl]
+    }
     if (body == null) return new Response('not found', { status: 404, statusText: 'Not Found' })
     const res = new Response(body, { status: 200 })
-    Object.defineProperty(res, 'url', { value: u })
+    Object.defineProperty(res, 'url', { value: finalUrl })
     return res
   }
 })
@@ -295,6 +314,23 @@ describe('generic careers page reader', () => {
     expect(report[1]).toMatchObject({ name: 'Private', ok: false })
     expect(report[1].error).toMatch(/robots\.txt/)
     expect(report[2]).toMatchObject({ name: 'W', ok: true, via: 'Workable', found: 1, read: 1 })
+  })
+
+  it('skips logo headings, reads "Primary Location" lines and ignores redirects to the home page', async () => {
+    const { jobs } = await readCareersWebsite('https://deloitte.example/en_US/careers/SearchJobs/?4240=6037&jobRecordsPerPage=18', { keywords })
+    const by = Object.fromEntries(jobs.map((j) => [j.url.split('/').pop(), j]))
+    expect(by['12005']).toMatchObject({ title: 'Frontend Developer', location: 'Zaventem' })
+    expect(by['12006']).toMatchObject({ title: 'React Engineer', location: 'Brussels' })
+    // Redirected to the home page: kept as list title + link, not as "Welcome to Deloitte"
+    expect(by['12007']).toMatchObject({ title: 'Web Developer', description: '', unread: true })
+  })
+
+  it('uses the job list titles when every ad page shows the same title', async () => {
+    const same = (n) => page(`<h2>Careers at Acme</h2><p>${adText()}</p><p>Job ${n}</p>`, '<meta property="og:title" content="Careers at Acme">')
+    SITE['https://same.example/jobs'] = page('<a href="/jobs/1">Frontend Developer</a><a href="/jobs/2">React Developer</a><a href="/jobs/3">Web Developer</a>')
+    for (const n of [1, 2, 3]) SITE[`https://same.example/jobs/${n}`] = same(n)
+    const { jobs } = await readCareersWebsite('https://same.example/jobs', { keywords })
+    expect(jobs.map((j) => j.title).sort()).toEqual(['Frontend Developer', 'React Developer', 'Web Developer'])
   })
 
   it('reads the page in your link before the sitemap, so its filters count', async () => {

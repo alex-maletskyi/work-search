@@ -21,11 +21,83 @@ export function xmlText(xml, tag) {
 
 // --- HTML -------------------------------------------------------------------
 
-export function pageTitle(html) {
-  const og = html.match(/<meta[^>]+property=["']og:title["'][^>]*content=["']([^"']+)["']/i)?.[1]
-  const h1 = html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i)?.[1]
-  const title = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]
-  return stripHtml(decodeEntities(h1 || og || title || '')).replace(/\s+/g, ' ').trim()
+const clean = (s) => stripHtml(decodeEntities(s || '')).replace(/\s+/g, ' ').trim()
+const meta = (html, prop) =>
+  html.match(new RegExp(`<meta[^>]+(?:property|name)=["']${prop}["'][^>]*content=["']([^"']*)["']`, 'i'))?.[1] ||
+  html.match(new RegExp(`<meta[^>]+content=["']([^"']*)["'][^>]*(?:property|name)=["']${prop}["']`, 'i'))?.[1] ||
+  ''
+// Headings that are a logo or a link home, not the page's subject.
+const LOGO = /\b(home\s*page|homepage|logo|go to home|back to home)\b/i
+const words = (s) => new Set(normalizeWords(s))
+function normalizeWords(s) {
+  return String(s)
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .split(/[^a-z0-9+#]+/)
+    .filter((w) => w.length > 1)
+}
+
+// The ad's title. Candidates, in order: main headings (h1) that aren't a
+// logo, the share title (og:title), the browser tab title without the
+// " - Company" part, then smaller headings. With `hint` (the title shown in
+// the job list) the candidate that best matches it wins, and the hint itself
+// is used when nothing on the page matches.
+export function pageTitle(html, hint = '') {
+  html = String(html).replace(/<(script|style|noscript|template)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ')
+  const site = clean(meta(html, 'og:site_name')).toLowerCase()
+  const usable = (t) => t && t.length > 2 && t.length < 160 && !LOGO.test(t) && t.toLowerCase() !== site
+  const noHeader = html.replace(/<(header|nav)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ')
+  const h1s = [...noHeader.matchAll(/<h1[^>]*>([\s\S]*?)<\/h1>/gi)].map((m) => clean(m[1]))
+  const og = clean(meta(html, 'og:title'))
+  const tab = clean(html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]).split(/\s+[-|–—]\s+/)[0]
+  const h2s = [...noHeader.matchAll(/<h2[^>]*>([\s\S]*?)<\/h2>/gi)].slice(0, 5).map((m) => clean(m[1]))
+  const candidates = [...new Set([...h1s, og, tab, ...h2s].filter(usable))]
+  const listTitle = clean(hint)
+  if (!listTitle) return candidates[0] || ''
+  const want = words(listTitle)
+  let best = ''
+  let bestScore = 0
+  for (const c of candidates) {
+    const have = [...words(c)]
+    if (!have.length) continue
+    const common = have.filter((w) => want.has(w)).length
+    // Share of the candidate's words found in the list title (list titles
+    // can carry extra words, e.g. "React Developer Brussels Permanent").
+    const score = common / have.length + common / 100
+    if (score > bestScore) {
+      best = c
+      bestScore = score
+    }
+  }
+  return bestScore >= 0.6 ? best : listTitle
+}
+
+// Text of the page as lines, one per block (div, p, li, dt, dd, td...).
+function blockLines(html) {
+  return decodeEntities(
+    String(html)
+      .replace(/<(script|style|noscript|template|svg)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ')
+      .replace(/<\/?(div|p|li|ul|ol|dl|dt|dd|tr|td|th|table|h[1-6]|section|article|header|footer|label|br)\b[^>]*>/gi, '\n')
+      .replace(/<[^>]+>/g, ' ')
+  )
+    .split('\n')
+    .map((l) => l.replace(/\s+/g, ' ').trim())
+    .filter(Boolean)
+}
+
+const LOCATION_LABEL = /^(?:(?:primary|work|job|office)\s+)?(?:locations?|locatie|standplaats|werklocatie|werkplaats|lieu(?: de travail)?|localisation|arbeitsort|standort|city)\s*(?:[:：]\s*(.*))?$/i
+
+// "Location: Zaventem" / "Primary Location" + "Zaventem" on the next line.
+export function textLocation(html) {
+  const lines = blockLines(html)
+  for (let i = 0; i < lines.length; i++) {
+    const m = lines[i].match(LOCATION_LABEL)
+    if (!m) continue
+    const value = (m[1] || lines[i + 1] || '').replace(/^[:：]\s*/, '').trim()
+    if (value.length >= 2 && value.length <= 80 && value.split(' ').length <= 8 && !LOCATION_LABEL.test(value)) return value
+  }
+  return ''
 }
 
 // Readable text of the page's main content, without menus, scripts or footers.

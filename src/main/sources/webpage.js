@@ -1,6 +1,6 @@
 import { fetchText, fetchJson } from './http.js'
 import { stripHtml, decodeEntities, normalize, containsTerm } from '../text.js'
-import { pageTitle, mainText, jobPostingsFromJsonLd, jsonLdLocation, links, sitemapLocs } from '../markup.js'
+import { pageTitle, mainText, textLocation, jobPostingsFromJsonLd, jsonLdLocation, links, sitemapLocs } from '../markup.js'
 import { parseRobots } from '../robots.js'
 import { roleCore } from '../rank.js'
 import { detectPlatform } from '../../shared/ats.js'
@@ -283,14 +283,34 @@ function fromJsonLd(posting, pageUrl) {
   }
 }
 
-function readJobPage(html, pageUrl) {
+// Did asking for an ad end on a shorter path, e.g. the home page or the
+// careers page? Then the site didn't give us the ad (expired, or it sends
+// automated visitors elsewhere).
+function redirectedAway(requested, final) {
+  if (!requested || !final) return false
+  const path = (u) => stripLocale(new URL(u).pathname.replace(/\/$/, ''))
+  const a = path(requested)
+  const b = path(final)
+  return a !== b && b.length < a.length
+}
+
+// One ad page -> jobs. `hint` is the title shown in the job list, used to
+// pick the right heading. Ads read from page text (no structured data) are
+// marked `fromText`.
+function readJobPage(html, pageUrl, { hint = '', requested = '' } = {}) {
+  if (redirectedAway(requested, pageUrl)) return []
   const postings = jobPostingsFromJsonLd(html)
-  if (postings.length) return postings.map((p) => fromJsonLd(p, pageUrl))
+  if (postings.length) {
+    return postings.map((p) => {
+      const job = fromJsonLd(p, pageUrl)
+      return job.location ? job : { ...job, location: textLocation(html) }
+    })
+  }
   // No structured data: use the heading and main text of the page.
-  const title = pageTitle(html)
+  const title = pageTitle(html, hint)
   const description = mainText(html)
   if (!title || description.length < 300) return []
-  return [{ rawId: pageUrl, title, location: '', remote: false, description, url: pageUrl, postedAt: null }]
+  return [{ rawId: pageUrl, title, location: textLocation(html), remote: false, description, url: pageUrl, postedAt: null, fromText: true }]
 }
 
 // --- JSON job lists (step 3a) ----------------------------------------------
@@ -355,17 +375,18 @@ const tryGet = (urls, getHtml) => getFirst(urls, getHtml).catch(() => null)
 // the ad is opened in the hidden browser. An ad that still can't be read is
 // kept with its title and link only, marked `unread`.
 async function readAdPages(targets, { preferBrowser = false } = {}) {
-  const pages = await mapLimit(targets, preferBrowser && renderPage ? 2 : CONCURRENCY, async ({ url }) => {
+  const pages = await mapLimit(targets, preferBrowser && renderPage ? 2 : CONCURRENCY, async ({ url, title: hint = '' }) => {
     if (!(await allowedByRobots(url))) return []
+    const opts = { hint, requested: url }
     const plain = await tryGet(englishFirst(url), fetchText)
-    if (plain) {
+    if (plain && !redirectedAway(url, plain.url)) {
       const structured = jobPostingsFromJsonLd(plain.text)
-      if (structured.length) return structured.map((p) => fromJsonLd(p, plain.url))
+      if (structured.length) return readJobPage(plain.text, plain.url, opts)
     }
-    const plainRead = plain ? readJobPage(plain.text, plain.url) : []
+    const plainRead = plain ? readJobPage(plain.text, plain.url, opts) : []
     if (renderPage && (preferBrowser || !plainRead.length)) {
       const shown = await tryGet(englishFirst(url), renderPage)
-      const read = shown ? readJobPage(shown.text, shown.url) : []
+      const read = shown ? readJobPage(shown.text, shown.url, opts) : []
       if (read.length) return read
       // On a JavaScript site the plain page is only a shell (title + site
       // text), not the ad: keep just its title rather than the wrong text.
@@ -373,13 +394,28 @@ async function readAdPages(targets, { preferBrowser = false } = {}) {
     }
     return plainRead
   })
-  return pages.map((p, i) => {
+  const results = pages.map((p, i) => {
     const read = p.ok && Array.isArray(p.value) ? p.value : []
     if (read.length) return read
     const { url, location = '' } = targets[i]
     const title = targets[i].title || (p.ok && p.value.titleOnly) || ''
     return title ? [{ rawId: url, title, location, remote: false, description: '', url, postedAt: null, unread: true }] : []
   })
+  return fixRepeatedTitles(results, targets)
+}
+
+// Safety check: when many ads of one company come back with the same title
+// from their page text (a site name, a logo...), that title is the page's,
+// not the ad's. Use the job list's title for those.
+function fixRepeatedTitles(results, targets) {
+  const counts = new Map()
+  const fromText = results.flat().filter((j) => j.fromText)
+  for (const j of fromText) counts.set(j.title, (counts.get(j.title) || 0) + 1)
+  const repeated = new Set([...counts].filter(([, n]) => n >= 3 && n >= fromText.length / 2).map(([t]) => t))
+  if (!repeated.size) return results
+  return results.map((jobs, i) =>
+    jobs.map((j) => (j.fromText && repeated.has(j.title) && targets[i].title ? { ...j, title: targets[i].title } : j))
+  )
 }
 
 // Jobs from a JSON list: use the item's own text when it has enough of it,
@@ -400,7 +436,7 @@ async function jobsFromJson(items, pageUrl, pageLinks, keywords) {
   const filled = thin.map((j, i) => {
     const page = read[i][0]
     if (!page || page.unread) return clean({ ...j, unread: !j.description })
-    return clean({ ...j, ...page, title: page.title || j.title, location: page.location || j.location, url: j.url, postedAt: page.postedAt || j.postedAt })
+    return clean({ ...j, ...page, title: j.title || page.title, location: page.location || j.location, url: j.url, postedAt: page.postedAt || j.postedAt })
   })
   const listed = noLink.map((j) => clean({ ...j, url: pageUrl, unread: true }))
   return [...complete.map(clean), ...filled, ...listed]
