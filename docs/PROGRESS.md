@@ -8,20 +8,19 @@ _Last updated: 11 Dec 2026_
 - **English-only filter**: drops ads in Dutch/French and English ads that require NL/FR.
 - **Sources**: Jooble (Belgian key), Company pages, Arbeitnow, Remotive.
 - **Company pages**: Greenhouse, Lever, Ashby, Recruitee, Workable, SmartRecruiters, Personio, Teamtailor, Workday. Any other site via the website reader.
-- **Website reader**: known platform behind the page → page + next pages (max 10) → hidden browser reading the site's JSON job list (keeps link filters) → sitemap. Opens only ads matching your keywords. (Universal reader on branch `claude/project-thread-t7xz4y`, not merged yet.)
+- **Website reader**: known platform behind the page → page + next pages (max 10) → hidden browser reading the site's JSON job list (keeps link filters) → sitemap. Opens only ads matching your keywords. (Issue #3.)
 - **Search page**: counts and header follow your filters ("showing 6 of 39"). "Show filtered out" lists every dropped job with the reason.
 - **English versions**: the app asks every site for English and prefers English versions of ads (e.g. `/jobs/x` over `/de_DE/jobs/x`).
 - **Fixes**: Electron install on npm 12, 0 audit warnings, Jooble 403, Add buttons for tags, exclude words remove jobs by title, same-title ads from one company no longer merged, Belgium/Brussels recognised in other languages (Belgien, Brüssel…) and as "BE".
-
-- **Reader fixes** (branch `reader-js-ads-and-status`, on top of the universal reader): ads whose text loads by JavaScript are read in the hidden browser; unreadable ads kept as title + link ("Text not read"); page links used when a JSON list is unusable; per-company status in the scan summary; "English and Dutch, French is a plus" now counts as needing Dutch.
-
-- **Ad titles and locations** (issue #1, branch `fix/ad-titles-and-locations`): logo headings like "Deloitte Home Page" skipped, the job list's title preferred, "Primary Location: …" lines read, ads that redirect to the home page kept as title + link.
+- **Reader fixes** (issue #4): ads whose text loads by JavaScript are read in the hidden browser; unreadable ads kept as title + link ("Text not read"); page links used when a JSON list is unusable; per-company status in the scan summary; "English and Dutch, French is a plus" now counts as needing Dutch.
+- **Ad titles and locations** (issue #1): logo headings like "Deloitte Home Page" skipped, the job list's title preferred, "Primary Location: …" lines read, ads that redirect to the home page kept as title + link.
 
 ## In progress
-- Alex tests `reader-js-ads-and-status` on Odoo, Capgemini, Deloitte, then one pull request into main.
+- Nothing. Issues #1, #3 and #4 merged into main through PR #2 (11 Dec). Tested on Odoo, Capgemini, Deloitte, KPMG.
 
 ## Next
 - "All ads" search (parked, see reminder at the top of IDEAS.md).
 
 ## Known issues
 - Jooble only returns a short preview of each ad.
+- Website results are cached 12h, even after the reader's code changes. Workaround: add a skill to force a fresh read.
