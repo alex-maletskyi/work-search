@@ -14,8 +14,9 @@
 - **Universal reader**: read the JSON a careers page loads itself instead of site-by-site code. Built on a separate branch so main stays safe.
 - **SuccessFactors**: no standard public feed, so it goes through the generic reader.
 - **Unreadable ads**: kept as title + link ("Text not read") instead of dropped. No skill score or language check for those.
-- **Workflow**: discuss first, Alex decides. Each major change: GitHub issue (simple words, what / why / how to test) → own branch `feature/…`, `fix/…` or `docs/…` → PR "Closes #N" → GitHub Project Todo → In progress → In review → Done. main changes only when Alex approves a merge. Dropped branch: issue closed as not planned, with the reason.
+- **Workflow**: discuss first, Alex decides. Each major change: labelled GitHub issue (simple words, what / why / how to test) → own branch `feature/…`, `fix/…` or `docs/…` → PR "Closes #N" → GitHub Project Todo → In progress → In review → Done. main changes only when Alex approves a merge. Dropped branch: issue closed as not planned, with the reason.
 - **Working rule**: every code change is confirmed with Alex first.
 
 ## Open
+- **"Languages I speak" (parked 11 Dec)**: replace the fixed English-only rule with a Profile setting listing the languages you speak. Show ads that need any of them, hide ads that need others (e.g. English + French speaker: French ads shown, Dutch-required ads hidden). Add a **country** setting so it works for expats anywhere, not only Belgium. Why not a plain on/off switch: switching the filter off turns the app's main strength into an ordinary job search.
 - **AI page reading as a last fallback**: parked, conflicts with the no-AI rule.
