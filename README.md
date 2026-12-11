@@ -2,7 +2,29 @@
 
 A desktop app that scans job sites for **English-speaking junior developer roles**, ranks them against your profile, and keeps track of what you saved, applied to or hid. Built for job hunting in **Brussels / Belgium**, with remote roles as a fallback.
 
-No AI, no tokens, no scraping. It only uses official job APIs, and everything is stored locally.
+No AI and no tokens. It uses job APIs and reads the careers pages of companies you choose (respecting each site's robots.txt, never getting around bot checks). Everything is stored locally on your computer.
+
+## Features
+
+**Finding jobs**
+- **One scan, many sources:** Jooble, Arbeitnow, Remotive and the careers pages of companies you add.
+- **Any company careers link:** paste it in Profile. Job platforms (Greenhouse, Lever, Workday and 6 more) are read through their feeds. Any other site (Odoo, Capgemini, Deloitte, KPMG…) goes through the website reader, which also handles JavaScript job searches and keeps the filters in your link.
+- **Only ads that fit you are opened:** an ad is read only when its title or link has one of your roles, skills or a tech word.
+
+**Filtering and ranking**
+- **English only:** ads written in Dutch, French or German, or that require those languages, are filtered out. Ads where they are only "a plus" are kept.
+- **Your location first:** Brussels, then the rest of Belgium, then remote. Place names are recognised in several languages (Bruxelles, Brüssel, Belgien…).
+- **Match score from 0 to 100:** based on your skills, your roles and junior level, lowered for senior roles and many years of experience.
+- **Exclude words:** a word like "Senior" in the title removes the job.
+- **No duplicates:** the same ad on several sites shows once, keeping the most complete version.
+
+**Seeing why**
+- **Show filtered out:** every dropped job with its reason ("Needs Dutch", "Outside Belgium", "Off-topic"…).
+- **Company pages status:** after a scan, each company shows how it was read, how many ads were found and matched, or why it failed.
+- **"Text not read" tag:** ads the app couldn't read are still listed with their title and link.
+
+**Keeping track**
+- **Tracker page:** Saved, Applied and Hidden jobs, with notes. Hidden jobs never come back.
 
 ## Pages
 
@@ -23,7 +45,7 @@ No AI, no tokens, no scraping. It only uses official job APIs, and everything is
    - +20 if the title matches a role you want
    - +20 for junior / graduate / entry level
    - −30 for senior / lead titles, −25 for "5+ years", −10 for "3-4 years"
-   - −40 for each exclude word
+   - an exclude word in the title removes the job; in the ad text it costs −40
 
 ## Job sources
 
