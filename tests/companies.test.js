@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest'
+import { gzipSync } from 'node:zlib'
 import { companies } from '../src/main/sources/companies.js'
 import { readCareersWebsite, linkKeywords, setPageRenderer, englishFirst, clearRobotsCache } from '../src/main/sources/webpage.js'
 import { parseRobots } from '../src/main/robots.js'
@@ -137,6 +138,19 @@ const accRendered = page(
   '<a href="/be-en/careers/jobdetails?id=R002_en&title=React+Developer">React Developer</a>' +
   '<a href="/be-en/careers/jobdetails?id=R003_en&title=Payroll+Officer">Payroll Officer</a>'
 )
+
+// PwC-style: every page ends in .html, site section links under /careers/
+SITE['https://www.pw.example/be/en/careers.html'] = page(
+  '<a href="/be/en/careers/events.html">Events</a><a href="/be/en/careers/get-in-touch.html">Get in touch</a>' +
+  '<a href="/be/en/careers/jobs/frontend-developer-123.html">Frontend Developer</a>'
+)
+SITE['https://www.pw.example/be/en/careers/jobs/frontend-developer-123.html'] = ad('Frontend Developer', 'Brussels')
+
+// EPAM-style: compressed sitemap named in robots.txt; the list data only has ids
+SITE['https://careers.ep.example/robots.txt'] = 'User-agent: *\nDisallow: /api\nSitemap: https://careers.ep.example/sitemap.xml.gz\n'
+SITE['https://careers.ep.example/en/vacancies'] = '<!DOCTYPE html><html><body><div id="app"></div></body></html>'
+SITE['https://careers.ep.example/sitemap.xml.gz'] = gzipSync('<urlset><url><loc>https://careers.ep.example/en/vacancy/react-developer-blt1_en</loc></url><url><loc>https://careers.ep.example/en/vacancy/accountant-blt2_en</loc></url></urlset>')
+SITE['https://careers.ep.example/en/vacancy/react-developer-blt1_en'] = ad('React Developer', 'Brussels')
 
 // Server-rendered page with filters in the link, plus a sitemap listing every ad
 SITE['https://filters.example/jobs?city=Brussels'] = page('<a href="/jobs/react-developer-1">React Developer</a>')
@@ -373,6 +387,31 @@ describe('generic careers page reader', () => {
       expect(calls).not.toContain('https://www.acc.example/be-en/careers/local/notice') // "Click here"
       expect(calls).not.toContain('https://www.acc.example/be-en/careers/local/recruitment-privacy-statement') // footer
       expect(calls.some((c) => c.includes('Payroll'))).toBe(false) // no keyword
+    } finally {
+      setPageRenderer(null)
+    }
+  })
+
+  it('does not match the HTML skill against .html page endings', async () => {
+    const htmlKeywords = linkKeywords({ roles: ['Front-end Developer'], skills: ['HTML'] })
+    const { jobs } = await readCareersWebsite('https://www.pw.example/be/en/careers.html', { keywords: htmlKeywords })
+    expect(jobs.map((j) => j.title)).toEqual(['Frontend Developer'])
+    expect(calls).not.toContain('https://www.pw.example/be/en/careers/events.html')
+    expect(calls).not.toContain('https://www.pw.example/be/en/careers/get-in-touch.html')
+  })
+
+  it('reads compressed sitemaps, and prefers them over list data without ad links', async () => {
+    setPageRenderer(async (url, opts = {}) => ({
+      text: '<html><body><div>React Developer</div></body></html>',
+      url,
+      json: opts.captureJson ? [{ url: 'https://careers.ep.example/api/jobs?page=1', method: 'GET', body: JSON.stringify({ total: 1, jobs: [{ uid: 'x1', name: 'React Developer', city: 'Brussels', country: 'Belgium' }] }) }] : []
+    }))
+    try {
+      const { jobs, method } = await readCareersWebsite('https://careers.ep.example/en/vacancies', { keywords })
+      expect(method).toBe('sitemap')
+      expect(jobs).toHaveLength(1)
+      expect(jobs[0]).toMatchObject({ title: 'React Developer', url: 'https://careers.ep.example/en/vacancy/react-developer-blt1_en' })
+      expect(jobs[0].unread).toBeFalsy()
     } finally {
       setPageRenderer(null)
     }
