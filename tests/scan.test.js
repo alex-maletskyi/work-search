@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { createStore, DEFAULT_PROFILE } from '../src/main/store.js'
 import { createHandlers } from '../src/main/ipc.js'
-import { queryForRole, processJobs } from '../src/main/scan.js'
+import { queryForRole, processJobs, runScan, cacheForVersion } from '../src/main/scan.js'
 import { installFetchMock, testCompanies } from './fixtures.js'
 
 let store, api, calls
@@ -113,6 +113,16 @@ describe('scan', () => {
     expect(second.lastScan.perSource.remotive.status).toBe('cached')
   })
 
+  it('drops saved results when the app code changes', async () => {
+    await runScan(store, { codeVersion: 'v1' })
+    const same = await runScan(store, { codeVersion: 'v1' })
+    expect(same.lastScan.perSource.remotive.status).toBe('cached')
+    const updated = await runScan(store, { codeVersion: 'v2' })
+    expect(updated.lastScan.perSource.remotive.status).toBe('ok')
+    expect(calls.filter((c) => c.url.includes('remotive')).length).toBe(2)
+    expect(store.get().sourceCache.codeVersion).toBe('v2')
+  })
+
   it('marks jobs new only on first sighting and keeps tracker entries', async () => {
     const first = await api['jobs:scan']()
     expect(first.jobs.every((j) => j.isNew)).toBe(true)
@@ -173,6 +183,15 @@ describe('scan', () => {
     expect(jobs.some((j) => j.company === 'Pixel Forge')).toBe(true)
     // The EU Lever host was tried after the US one failed.
     expect(calls.some((c) => c.url.startsWith('https://api.eu.lever.co/v0/postings/gone-co'))).toBe(true)
+  })
+})
+
+describe('cacheForVersion', () => {
+  it('keeps the cache only for the same code', () => {
+    const saved = { codeVersion: 'a', remotive: { jobs: [] }, webpages: { x: {} } }
+    expect(cacheForVersion(saved, 'a')).toEqual(saved)
+    expect(cacheForVersion(saved, 'b')).toEqual({ codeVersion: 'b' })
+    expect(cacheForVersion(undefined, 'b')).toEqual({ codeVersion: 'b' })
   })
 })
 

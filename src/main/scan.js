@@ -5,6 +5,15 @@ import { normalize } from './text.js'
 
 const PRUNE_DAYS = 45
 
+// Fingerprint of the app's code, set at build time (electron.vite.config.js).
+const CODE_VERSION = typeof __CODE_VERSION__ === 'undefined' ? 'dev' : __CODE_VERSION__
+
+// Saved source results are only reused by the code that made them, so a fix
+// to a reader shows up at the next scan instead of up to 12 hours later.
+export function cacheForVersion(sourceCache = {}, codeVersion) {
+  return sourceCache.codeVersion === codeVersion ? { ...sourceCache } : { codeVersion }
+}
+
 // "Junior Front-end Developer" -> "Front-end Developer": the API search is
 // wider without seniority words; junior roles still get a ranking bonus.
 export function queryForRole(role) {
@@ -119,9 +128,9 @@ export function processJobs(rawJobs, profile, statuses = {}) {
   return { jobs: kept, stats, removed }
 }
 
-export async function runScan(store, { now = Date.now() } = {}) {
+export async function runScan(store, { now = Date.now(), codeVersion = CODE_VERSION } = {}) {
   const { profile, statuses } = store.get()
-  const cache = { ...store.get().sourceCache }
+  const cache = cacheForVersion(store.get().sourceCache, codeVersion)
   const errors = []
   const perSource = {}
   const raw = []
