@@ -19,6 +19,8 @@ _Last updated: 15 Dec 2026_
 
 - **PwC and EPAM** (issue #11): `.html` link endings no longer match the HTML skill; compressed `.xml.gz` sitemaps read; ad links in list data found more reliably, and list data without ad links falls back to page links and the sitemap.
 
+- **Cache after updates** (issue #13): saved website and Remotive results are dropped when the app's code changes, so fixes show at the next scan.
+
 ## In progress
 - Nothing. Issues #1, #3 and #4 merged into main through PR #2 (11 Dec). Tested on Odoo, Capgemini, Deloitte, KPMG.
 
@@ -28,4 +30,3 @@ _Last updated: 15 Dec 2026_
 ## Known issues
 - Jooble only returns a short preview of each ad.
 - Long job lists (e.g. Accenture without filters, ~100 pages): only the first 10 pages are read.
-- Website results are cached 12h, even after the reader's code changes. Workaround: add a skill to force a fresh read.
