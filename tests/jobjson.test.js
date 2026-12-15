@@ -40,6 +40,14 @@ describe('mapJobItem', () => {
     expect(job).toMatchObject({ title: 'Web Developer', location: 'Brussels, Belgium / Remote', url: 'https://www.acme.example/jobs/7', description: 'Build with React.', postedAt: '2026-12-01T00:00:00.000Z' })
   })
 
+  it('finds a link tucked inside another field, and page links by their heading', () => {
+    const job = mapJobItem({ uid: 'x1', name: 'React Developer', city: 'Brussels', seo: { url: '/en/vacancy/react-developer-blt1_en' } }, 'https://careers.ep.example/en/vacancies')
+    expect(job.url).toBe('https://careers.ep.example/en/vacancy/react-developer-blt1_en')
+    const bare = mapJobItem({ uid: 'x2', name: 'Senior Data Engineer', city: 'Ghent', date: '2026-12-01' }, 'https://careers.ep.example/')
+    const pageLinks = [{ url: new URL('https://careers.ep.example/en/vacancy/senior-data-engineer-blt2_en'), text: 'Senior Data Engineer Ghent Hybrid', heading: 'Senior Data Engineer' }]
+    expect(linkForItem(bare, pageLinks)).toBe('https://careers.ep.example/en/vacancy/senior-data-engineer-blt2_en')
+  })
+
   it('finds the ad link on the page when the item only has an id', () => {
     const job = mapJobItem({ id: '609570', title: 'Junior Front-end Developer', city: 'Diegem' }, 'https://www.acme.example/')
     expect(job.url).toBe('')

@@ -46,6 +46,12 @@ export async function fetchJson(url, options = {}) {
   return (await request(url, options, 'application/json')).json()
 }
 
+// Raw bytes, for compressed files such as sitemap.xml.gz.
+export async function fetchBytes(url, options = {}) {
+  const res = await request(url, options, 'application/xml,application/gzip,*/*;q=0.8')
+  return Buffer.from(await res.arrayBuffer())
+}
+
 // Returns { text, url } where url is the final address after redirects.
 export async function fetchText(url, options = {}) {
   const res = await request(url, options, 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8')

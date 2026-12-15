@@ -1,4 +1,5 @@
-import { fetchText, fetchJson } from './http.js'
+import { gunzipSync } from 'node:zlib'
+import { fetchText, fetchJson, fetchBytes } from './http.js'
 import { stripHtml, decodeEntities, normalize, containsTerm } from '../text.js'
 import { pageTitle, mainText, textLocation, jobPostingsFromJsonLd, jsonLdLocation, links, sitemapLocs } from '../markup.js'
 import { parseRobots } from '../robots.js'
@@ -80,6 +81,8 @@ function slugText(url) {
   } catch {
     // keep raw path
   }
+  // File endings are not words: ".html" must not match the skill "HTML".
+  path = path.replace(/\.(html?|php|aspx?|jsp|cfm)$/i, '')
   return `${path} ${[...url.searchParams.values()].join(' ')}`.replace(/[-_/+.]+/g, ' ')
 }
 
@@ -214,6 +217,15 @@ const allowedByRobots = async (url) => {
   return (await robotsFor(u.origin)).allowed(u.pathname + u.search)
 }
 
+// A sitemap, plain or compressed (sitemap.xml.gz, e.g. EPAM's).
+async function readSitemap(url) {
+  if (!/\.gz($|\?)/i.test(url)) return (await fetchText(url)).text
+  const bytes = await fetchBytes(url)
+  // Some servers already unpack it on the way (Content-Encoding: gzip).
+  const packed = bytes[0] === 0x1f && bytes[1] === 0x8b
+  return (packed ? gunzipSync(bytes) : bytes).toString('utf8')
+}
+
 // Job ad URLs listed in the site's sitemap(s) that sit under the careers page.
 async function linksFromSitemap(base, robots, keywords) {
   const queue = robots.sitemaps.length ? [...robots.sitemaps] : [`${base.origin}/sitemap.xml`]
@@ -225,7 +237,7 @@ async function linksFromSitemap(base, robots, keywords) {
     seen.add(sm)
     let xml
     try {
-      xml = (await fetchText(sm)).text
+      xml = await readSitemap(sm)
     } catch {
       continue
     }
@@ -543,6 +555,7 @@ export async function readCareersWebsite(careersUrl, ctx = {}) {
 
   // 3. hidden browser window (JavaScript sites)
   let fromBrowser = null
+  let linklessJson = null // JSON jobs whose own ad links weren't found
   if (renderPage) {
     const shown = await tryGet(englishFirst(careersUrl), (u) => renderPage(u, { captureJson: true }))
     if (shown) {
@@ -553,19 +566,23 @@ export async function readCareersWebsite(careersUrl, ctx = {}) {
       if (json) {
         const items = await moreJsonPages(json)
         const jobs = await jobsFromJson(items, shown.url, links(shown.text, shown.url), keywords)
-        if (jobs.length) return done(jobs, 'browser-json', items.length)
-        fromJson = items.length
+        // Jobs that only link back to the list page are a last resort: the
+        // page links or the sitemap may still give each ad its own link.
+        if (jobs.some((j) => j.url !== shown.url)) return done(jobs, 'browser-json', items.length)
+        if (jobs.length) linklessJson = { jobs, total: items.length }
+        else fromJson = items.length
       }
       // No usable JSON list: read the job links on the finished page instead.
       fromBrowser = await linksFromPages(careersUrl, keywords, renderPage, shown)
       if (hasMatches(fromBrowser)) return finish(fromBrowser, 'browser', true)
-      if (fromJson) return done([], 'browser-json', fromJson) // jobs, none matching your keywords
+      if (fromJson && !linklessJson) return done([], 'browser-json', fromJson) // jobs, none matching your keywords
     }
   }
 
   // 4. sitemap, as a last resort (it can't know the filters in your link)
   const fromSitemap = await linksFromSitemap(base, robots, keywords)
   if (fromSitemap.matching.length) return finish({ ...fromSitemap, embedded: [] }, 'sitemap', false)
+  if (linklessJson) return done(linklessJson.jobs, 'browser-json', linklessJson.total)
 
   const total = Math.max(fromPages?.total || 0, fromBrowser?.total || 0, fromSitemap.total)
   if (total) return done([], fromBrowser ? 'browser' : fromPages ? 'pages' : 'sitemap', total) // jobs, none matching your keywords

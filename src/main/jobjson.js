@@ -133,7 +133,13 @@ const toIso = (v) => {
 // One JSON job item -> the app's job shape. `url` may be '' when the item only
 // has an id; the caller then looks for a matching link on the page.
 export function mapJobItem(item, baseUrl) {
-  const rawUrl = pick(item, URL_KEYS)
+  // The link can sit one level down, e.g. { seo: { url: '/en/vacancy/…' } }.
+  const nested = Object.values(item)
+    .filter(isObj)
+    .map((o) => pick(o, URL_KEYS))
+    .find((v) => typeof v === 'string' && /^(https?:\/\/|\/)/i.test(v.trim()))
+  const top = pick(item, URL_KEYS)
+  const rawUrl = typeof top === 'string' && /^(https?:\/\/|\/)/i.test(top.trim()) ? top : nested || top
   const id = pick(item, ID_KEYS)
   const remote = pick(item, REMOTE_KEYS)
   // A bare slug or id is not a link: only accept paths and full URLs.
@@ -158,7 +164,8 @@ export function linkForItem(job, pageLinks) {
   const hit =
     (job.id && job.id.length > 2 && pageLinks.find((l) => decodeURIComponent(l.url.pathname).includes(job.id))) ||
     (job.slug && pageLinks.find((l) => l.url.pathname.includes(job.slug))) ||
-    pageLinks.find((l) => normalize(l.text) === title)
+    pageLinks.find((l) => normalize(l.heading || '') === title || normalize(l.text) === title) ||
+    (title.length > 12 && pageLinks.find((l) => normalize(l.text).startsWith(title)))
   return hit ? hit.url.toString() : ''
 }
 

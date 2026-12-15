@@ -1,6 +1,6 @@
 # Progress
 
-_Last updated: 11 Dec 2026_
+_Last updated: 15 Dec 2026_
 
 ## Done
 - **v1 app**: Electron + React + Vite. Three pages: Search, Tracker, Profile. Local JSON storage, no AI.
@@ -16,6 +16,8 @@ _Last updated: 11 Dec 2026_
 - **Ad titles and locations** (issue #1): logo headings like "Deloitte Home Page" skipped, the job list's title preferred, "Primary Location: …" lines read, ads that redirect to the home page kept as title + link.
 
 - **robots.txt and site links** (issue #9): robots.txt checked against the full link incl. `?…` (Accenture forbids its filtered search); footer/menu and "Privacy statement"-type links no longer taken as ads; pages must read like an ad; ad links keep `?id=`.
+
+- **PwC and EPAM** (issue #11): `.html` link endings no longer match the HTML skill; compressed `.xml.gz` sitemaps read; ad links in list data found more reliably, and list data without ad links falls back to page links and the sitemap.
 
 ## In progress
 - Nothing. Issues #1, #3 and #4 merged into main through PR #2 (11 Dec). Tested on Odoo, Capgemini, Deloitte, KPMG.
