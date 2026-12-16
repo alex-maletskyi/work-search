@@ -2,8 +2,47 @@ import { normalize, containsTerm } from './text.js'
 
 const JUNIOR = /\b(junior|jr\.?|graduate|entry[\s-]?level|trainee|starter|starting|young graduate|no experience|internship|intern|apprentice)\b/i
 const SENIOR_TITLE = /\b(senior|sr\.?|lead|principal|staff|head of|architect|manager|director|expert)\b/i
-const MANY_YEARS = /\b([5-9]|1[0-9])\s*\+?\s*(years|yrs|jaar|ans)\b|\bminimum (of )?([5-9]|1[0-9]) years\b/i
-const SOME_YEARS = /\b([3-4])\s*\+?\s*(years|yrs|jaar|ans)\b/i
+
+// Years of experience an ad asks for: "3+ years of experience", "2-4 yrs
+// experience", "at least two years in software development", "no experience
+// needed". The number only counts when experience words are close by, so
+// "20 years of history" or "a 2-year contract" are ignored.
+const NUMBER_WORDS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 }
+const NUM = `(\\d{1,2}|${Object.keys(NUMBER_WORDS).join('|')})`
+const YEARS = new RegExp(`${NUM}(?:\\s*(?:-|–|to)\\s*${NUM})?\\s*\\+?\\s*(?:years?|yrs?|jaar|ans|années)\\b`, 'gi')
+const EXPERIENCE_NEAR = /experience|experienced|ervaring|expérience|professional|working|hands-on|track record|in (a )?(similar|software|web|it|the field|development|front|back|full)/i
+const NOT_EXPERIENCE = /\b(history|founded|ago|old|anniversary|contract|duration|warranty|guarantee|in business|existence)\b/i
+const NICE_TO_HAVE = /\b(is a plus|a plus|nice to have|bonus|an asset|advantage|preferred)\b/i
+// The company talking about itself: "we bring 10 years of experience".
+const ABOUT_US = /\b(we (have|bring|offer)|our (consultants|team|experts|company|people))\b/i
+const NO_EXPERIENCE = /\bno (prior |previous |professional |relevant )?experience (is )?(required|needed|necessary)\b|\b(0|zero)\s*(?:-|–|to)\s*[12]\s*years?\b|\bno experience\b/gi
+// Inside brackets it is usually about one tool: "(training provided, no experience required)".
+const insideBrackets = (text, index) => text.lastIndexOf('(', index) > text.lastIndexOf(')', index)
+const saysNoExperience = (text) => [...text.matchAll(NO_EXPERIENCE)].some((m) => !insideBrackets(text, m.index))
+const toNumber = (n) => (n ? NUMBER_WORDS[n.toLowerCase()] ?? Number(n) : null)
+
+export function experienceAsked(text = '') {
+  const t = String(text)
+  let best = null
+  for (const m of t.matchAll(YEARS)) {
+    const min = toNumber(m[1])
+    const max = toNumber(m[2])
+    if (!(min >= 0 && min <= 20) || (max != null && !(max > min && max <= 25))) continue
+    const around = t.slice(Math.max(0, m.index - 60), m.index + m[0].length + 60)
+    // Rest of the sentence, and its first 40 characters.
+    const sentence = t.slice(m.index + m[0].length, m.index + m[0].length + 70).split(/[.;!?\n]/)[0]
+    const after = sentence.slice(0, 40)
+    const before = t.slice(Math.max(0, m.index - 25), m.index)
+    if (!EXPERIENCE_NEAR.test(around) || NOT_EXPERIENCE.test(after) || NICE_TO_HAVE.test(after)) continue
+    if (ABOUT_US.test(before) || ABOUT_US.test(sentence)) continue
+    if (!best || min > best.min) best = { min, max }
+  }
+  if (best && best.min > 0) {
+    return { ...best, label: best.max ? `${best.min}-${best.max} yrs` : `${best.min}+ yrs` }
+  }
+  if (best || saysNoExperience(t)) return { min: 0, max: best?.max ?? null, label: best?.max ? `0-${best.max} yrs` : 'No exp.' }
+  return null
+}
 
 // Place names in English, French, Dutch, German, Spanish, Italian, Polish...
 // Matched as whole words; Unicode-aware so "Brüssel" or "Liège" work too.
@@ -81,8 +120,9 @@ export function scoreJob(job, profile) {
   if (junior) { score += 20; reasons.push('Junior / entry level') }
 
   if (SENIOR_TITLE.test(job.title) && !JUNIOR.test(job.title)) { score -= 30; reasons.push('Senior title') }
-  if (MANY_YEARS.test(job.description || '')) { score -= 25; reasons.push('Asks for 5+ years') }
-  else if (SOME_YEARS.test(job.description || '') && !junior && profile.experience !== '3+') { score -= 10; reasons.push('Asks for 3-4 years') }
+  const experience = experienceAsked(job.description || '')
+  if (experience?.min >= 5) { score -= 25; reasons.push('Asks for 5+ years') }
+  else if (experience?.min >= 3 && !junior && profile.experience !== '3+') { score -= 10; reasons.push('Asks for 3-4 years') }
 
   // Exclude words: in the title the job is removed (see scan.js); only in the
   // ad text it is kept but pushed down, since junior ads often say things like
@@ -102,7 +142,8 @@ export function scoreJob(job, profile) {
     missingSkills,
     tier,
     reasons,
-    excludedBy
+    excludedBy,
+    experience
   }
 }
 

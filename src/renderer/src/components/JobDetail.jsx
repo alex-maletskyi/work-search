@@ -46,6 +46,14 @@ export default function JobDetail({ job, onStatus, onClose }) {
             <li>
               {job.matchedSkills.length} of {job.matchedSkills.length + job.missingSkills.length} skills mentioned
             </li>
+            {/* The score's own "Asks for 5+ years" line already covers it. */}
+            {job.experience && !job.reasons.some((r) => r.startsWith('Asks for')) && (
+              <li>
+                {job.experience.label === 'No exp.'
+                  ? 'Says no experience is needed'
+                  : `Asks for ${job.experience.label.replace('yrs', 'years')} of experience`}
+              </li>
+            )}
             {job.reasons.map((r) => (
               <li key={r}>{r}</li>
             ))}

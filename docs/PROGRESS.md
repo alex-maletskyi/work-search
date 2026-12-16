@@ -25,6 +25,8 @@ _Last updated: 16 Dec 2026_
 
 - **englishjobs.be source** (issue #19): English-only Belgian jobs, no key or daily limit. One search per role (max 3 pages), saved 12h. Short previews only.
 
+- **Years of experience pill** (issue #23): cards show "2+ yrs", "3-5 yrs" or "No exp." when the ad states it. The score uses the same reading.
+
 ## In progress
 - Nothing. Issues #1, #3 and #4 merged into main through PR #2 (11 Dec). Tested on Odoo, Capgemini, Deloitte, KPMG.
 

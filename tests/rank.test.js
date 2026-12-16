@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { scoreJob, locationTier, matchesRole, compareJobs } from '../src/main/rank.js'
+import { scoreJob, locationTier, matchesRole, compareJobs, experienceAsked } from '../src/main/rank.js'
 
 const profile = {
   skills: ['JavaScript', 'React', 'HTML', 'CSS', 'Node.js'],
@@ -98,5 +98,49 @@ describe('compareJobs', () => {
       { tier: 'brussels', score: 80 }
     ].sort(compareJobs)
     expect(jobs.map((j) => `${j.tier}:${j.score}`)).toEqual(['brussels:80', 'brussels:40', 'belgium:90', 'remote:95'])
+  })
+})
+
+describe('experienceAsked', () => {
+  const label = (text) => experienceAsked(text)?.label ?? null
+
+  it('reads years next to experience words', () => {
+    expect(label('React and JavaScript. 5+ years of experience required.')).toBe('5+ yrs')
+    expect(label('You have 3-5 years of experience in web development.')).toBe('3-5 yrs')
+    expect(label('2 to 4 yrs experience')).toBe('2-4 yrs')
+    expect(label('At least two years in software development.')).toBe('2+ yrs')
+    expect(label('Experience: 3 years')).toBe('3+ yrs')
+    expect(label('3 jaar ervaring')).toBe('3+ yrs')
+  })
+
+  it('shows the highest requirement, but not nice-to-haves', () => {
+    expect(label('3+ years experience with Java and 1 year of experience with React.')).toBe('3+ yrs')
+    expect(label('Minimum 2 years experience with React; 4+ years experience with Java is a plus.')).toBe('2+ yrs')
+  })
+
+  it('recognises ads that need no experience', () => {
+    expect(label('No prior experience required.')).toBe('No exp.')
+    expect(label('0-2 years of experience')).toBe('0-2 yrs')
+    expect(label('Back-end: SCIL (training provided – no prior experience required).')).toBe(null)
+  })
+
+  it('ignores years that are not about the candidate', () => {
+    expect(label('Our company has 20 years of history in Brussels.')).toBe(null)
+    expect(label('Founded 15 years ago, we build apps.')).toBe(null)
+    expect(label('You will work with React for 3 years in our team')).toBe(null)
+    expect(label('With over 10 years of experience in the field, our consultants help clients.')).toBe(null)
+    expect(label('We are a team of 30 people.')).toBe(null)
+  })
+
+  it('keeps sentences after the requirement from hiding it', () => {
+    expect(label('Someone with 3+ years of experience. We offer a great team.')).toBe('3+ yrs')
+    expect(label('Our requirements: 3+ years of experience in React.')).toBe('3+ yrs')
+  })
+
+  it('is used by the score', () => {
+    const job = { title: 'Front-end Developer', description: 'React. You have 3-5 years of experience.', location: 'Brussels' }
+    const scored = scoreJob(job, { skills: ['React'], roles: [], excludeKeywords: [] })
+    expect(scored.experience).toMatchObject({ min: 3, max: 5, label: '3-5 yrs' })
+    expect(scored.reasons).toContain('Asks for 3-4 years')
   })
 })
