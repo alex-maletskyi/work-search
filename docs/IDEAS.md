@@ -22,3 +22,4 @@
 ## Open
 - **"Languages I speak" (parked 11 Dec)**: replace the fixed English-only rule with a Profile setting listing the languages you speak. Show ads that need any of them, hide ads that need others (e.g. English + French speaker: French ads shown, Dutch-required ads hidden). Add a **country** setting so it works for expats anywhere, not only Belgium. Why not a plain on/off switch: switching the filter off turns the app's main strength into an ordinary job search.
 - **AI page reading as a last fallback**: parked, conflicts with the no-AI rule.
+- **Hide a company or word from an ad (for later, 16 Dec)**: next to Hide on an ad, add "Hide all from this company" and "Exclude a word from the title", so you don't have to go back to Profile. Both save to Profile (exclude words / hidden companies).
