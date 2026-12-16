@@ -36,7 +36,7 @@ No AI and no tokens. It uses job APIs and reads the careers pages of companies y
 
 ## How a scan works
 
-1. **Fetch** from every enabled source. Jooble runs one search per role in your profile; company pages are read once each.
+1. **Fetch** from every enabled source. Jooble runs one search per role in your profile, and each role's result is saved for 12 hours so a rescan only searches new roles; company pages are read once each.
 2. **Dedupe** the same ad posted on several sites (title + company).
 3. **English only.** A stopword check drops ads written in Dutch, French or German, and a phrase check drops English ads that *require* Dutch/French ("fluent in Dutch", "bilingual FR/NL"). Ads where Dutch is "a plus" are kept and flagged.
 4. **Relevance.** Keeps ads whose title matches one of your roles, or that mention at least 2 of your skills.
@@ -51,7 +51,7 @@ No AI and no tokens. It uses job APIs and reads the careers pages of companies y
 
 | Source | Key | Notes |
 | --- | --- | --- |
-| [Jooble](https://be.jooble.org/api/about) | Free, 100 requests/day | Ask for a **Belgium** key. Aggregates Jobat, Indeed and others. Returns a short preview of each ad. |
+| [Jooble](https://be.jooble.org/api/about) | Free, 100 requests/day | Ask for a **Belgium** key. Aggregates Jobat, Indeed and others. Returns a short preview of each ad. Results saved 12h per role. |
 | **Company pages** | None | Careers pages of companies you choose. Greenhouse, Lever, Ashby, Recruitee, Workable, SmartRecruiters, Personio, Teamtailor and Workday are read through their public feeds. Any other site (e.g. Odoo) goes through the website reader below. LinkedIn, Indeed and similar boards are refused because their terms forbid it. |
 | [Arbeitnow](https://www.arbeitnow.com/blog/job-board-api) | None | EU tech jobs; only Belgian and remote ones are kept. |
 | [Remotive](https://remotive.com/remote-jobs/api) | None | Remote software jobs open to Europe. Cached for 6 hours to respect their limit of a few calls per day. Jobs credited to Remotive with a link back, as their terms ask. |
