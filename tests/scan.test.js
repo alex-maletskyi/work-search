@@ -92,8 +92,8 @@ describe('scan', () => {
     expect(reasons['Front-end Developer']).toBe('Needs Dutch, French or German')
     expect(reasons['Accountant']).toMatch(/^Off-topic/)
     // Everything fetched is either shown or explained, except exact repeats
-    // (Jooble returns the same 3 ads for both role searches).
-    expect(lastScan.removed.length + lastScan.stats.kept + 3).toBe(lastScan.stats.fetched)
+    // (Jooble and englishjobs.be each return the same 3 ads for both role searches).
+    expect(lastScan.removed.length + lastScan.stats.kept + 6).toBe(lastScan.stats.fetched)
     expect(lastScan.removed.every((r) => r.reason && r.title && r.url)).toBe(true)
   })
 

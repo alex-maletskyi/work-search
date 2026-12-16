@@ -149,6 +149,14 @@ export default function Profile({ profile, onSaved }) {
           <label className="check">
             <input
               type="checkbox"
+              checked={form.enabledSources.englishjobs}
+              onChange={(e) => setSource('englishjobs', e.target.checked)}
+            />
+            <strong>englishjobs.be</strong> <span className="muted small">English-speaking jobs in Belgium, no key, short previews</span>
+          </label>
+          <label className="check">
+            <input
+              type="checkbox"
               checked={form.enabledSources.arbeitnow}
               onChange={(e) => setSource('arbeitnow', e.target.checked)}
             />
