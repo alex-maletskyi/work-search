@@ -31,21 +31,40 @@ export function dedupeKey(job) {
   return `${title}|${company}`
 }
 
+const fresh = (entry, hours, now) => entry && (now - new Date(entry.fetchedAt)) / 36e5 < hours
+
+// One search per role. With cacheHours, each role's result is saved on its own,
+// so a rescan only calls the API for roles that are new or whose result expired
+// (Jooble's free key allows 100 calls a day).
+async function searchPerRole(source, profile, cache, now) {
+  const roles = [...new Set((profile.roles.length ? profile.roles : ['developer']).map(queryForRole))]
+  const saved = source.cacheHours ? (cache[source.id] = keepFresh(cache[source.id], source.cacheHours, now)) : {}
+  let fetched = 0
+  const results = await Promise.all(
+    roles.map(async (role) => {
+      if (fresh(saved[role], source.cacheHours, now)) return { jobs: saved[role].jobs, warnings: [] }
+      fetched++
+      const result = unwrap(await source.search({ role, keys: profile.keys, profile }))
+      if (source.cacheHours) saved[role] = { fetchedAt: new Date(now).toISOString(), jobs: result.jobs }
+      return result
+    })
+  )
+  return { jobs: results.flatMap((r) => r.jobs), warnings: results.flatMap((r) => r.warnings), cached: fetched === 0 }
+}
+
+// Drops expired roles (and the old whole-source format) from a per-role cache.
+function keepFresh(entries, hours, now) {
+  if (!entries || entries.fetchedAt) return {}
+  return Object.fromEntries(Object.entries(entries).filter(([, entry]) => fresh(entry, hours, now)))
+}
+
+// A source returns either an array of jobs or { jobs, warnings }.
+const unwrap = (r) => (Array.isArray(r) ? { jobs: r, warnings: [] } : { jobs: r.jobs, warnings: r.warnings || [], report: r.report })
+
 async function fetchSource(source, profile, cache, now) {
-  if (source.cacheHours && cache[source.id]) {
-    const age = (now - new Date(cache[source.id].fetchedAt)) / 36e5
-    if (age < source.cacheHours) return { jobs: cache[source.id].jobs, warnings: [], cached: true }
-  }
-  // A source returns either an array of jobs or { jobs, warnings }.
-  const unwrap = (r) => (Array.isArray(r) ? { jobs: r, warnings: [] } : { jobs: r.jobs, warnings: r.warnings || [], report: r.report })
-  let result
-  if (source.perRole === false) {
-    result = unwrap(await source.search({ keys: profile.keys, profile, cache, now }))
-  } else {
-    const roles = [...new Set((profile.roles.length ? profile.roles : ['developer']).map(queryForRole))]
-    const results = (await Promise.all(roles.map((role) => source.search({ role, keys: profile.keys, profile })))).map(unwrap)
-    result = { jobs: results.flatMap((r) => r.jobs), warnings: results.flatMap((r) => r.warnings) }
-  }
+  if (source.perRole !== false) return searchPerRole(source, profile, cache, now)
+  if (fresh(cache[source.id], source.cacheHours, now)) return { jobs: cache[source.id].jobs, warnings: [], cached: true }
+  const result = unwrap(await source.search({ keys: profile.keys, profile, cache, now }))
   if (source.cacheHours) cache[source.id] = { fetchedAt: new Date(now).toISOString(), jobs: result.jobs }
   return { ...result, cached: false }
 }

@@ -10,6 +10,7 @@ export const jooble = {
   id: 'jooble',
   name: 'Jooble',
   needsKey: true,
+  cacheHours: 12, // saved per role, see searchPerRole in scan.js
   isConfigured: (keys) => Boolean(keys.joobleKey),
 
   async search({ role, keys }) {

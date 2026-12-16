@@ -113,6 +113,36 @@ describe('scan', () => {
     expect(second.lastScan.perSource.remotive.status).toBe('cached')
   })
 
+  it('saves Jooble per role for 12 hours, so only new roles call it', async () => {
+    const joobleCalls = () => calls.filter((c) => c.url.includes('jooble.org/api')).length
+    const t0 = Date.parse('2026-12-16T10:00:00Z')
+    await runScan(store, { now: t0, codeVersion: 'v1' })
+    expect(joobleCalls()).toBe(2) // 2 roles
+
+    const again = await runScan(store, { now: t0 + 36e5, codeVersion: 'v1' })
+    expect(joobleCalls()).toBe(2)
+    expect(again.lastScan.perSource.jooble).toMatchObject({ status: 'cached', count: 6 })
+
+    api['profile:save']({ ...store.get().profile, roles: [...store.get().profile.roles, 'QA Tester'] })
+    const added = await runScan(store, { now: t0 + 2 * 36e5, codeVersion: 'v1' })
+    expect(joobleCalls()).toBe(3) // only the new role
+    expect(added.lastScan.perSource.jooble.status).toBe('ok')
+
+    await runScan(store, { now: t0 + 15 * 36e5, codeVersion: 'v1' })
+    expect(joobleCalls()).toBe(6) // all 3 expired
+  })
+
+  it('does not save a Jooble role that failed', async () => {
+    const base = globalThis.fetch
+    globalThis.fetch = async (url, opts) =>
+      String(url).includes('jooble') ? new Response('down', { status: 500 }) : base(url, opts)
+    const failed = await api['jobs:scan']()
+    expect(failed.lastScan.perSource.jooble.status).toBe('error')
+    globalThis.fetch = base
+    const next = await api['jobs:scan']()
+    expect(next.lastScan.perSource.jooble.status).toBe('ok')
+  })
+
   it('drops saved results when the app code changes', async () => {
     await runScan(store, { codeVersion: 'v1' })
     const same = await runScan(store, { codeVersion: 'v1' })

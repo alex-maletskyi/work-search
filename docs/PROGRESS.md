@@ -1,6 +1,6 @@
 # Progress
 
-_Last updated: 15 Dec 2026_
+_Last updated: 16 Dec 2026_
 
 ## Done
 - **v1 app**: Electron + React + Vite. Three pages: Search, Tracker, Profile. Local JSON storage, no AI.
@@ -20,6 +20,8 @@ _Last updated: 15 Dec 2026_
 - **PwC and EPAM** (issue #11): `.html` link endings no longer match the HTML skill; compressed `.xml.gz` sitemaps read; ad links in list data found more reliably, and list data without ad links falls back to page links and the sitemap.
 
 - **Cache after updates** (issue #13): saved website and Remotive results are dropped when the app's code changes, so fixes show at the next scan.
+
+- **Jooble saved per role** (issue #15): each role's Jooble result is kept 12h, so rescans only call Jooble for new roles (100 calls/day limit).
 
 ## In progress
 - Nothing. Issues #1, #3 and #4 merged into main through PR #2 (11 Dec). Tested on Odoo, Capgemini, Deloitte, KPMG.
