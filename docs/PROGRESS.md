@@ -6,7 +6,7 @@ _Last updated: 16 Dec 2026_
 - **v1 app**: Electron + React + Vite. Three pages: Search, Tracker, Profile. Local JSON storage, no AI.
 - **Ranking**: Brussels → Belgium → remote, then skill match. Junior bonus, senior / 5+ years penalty.
 - **English-only filter**: drops ads in Dutch/French and English ads that require NL/FR.
-- **Sources**: Jooble (Belgian key), Company pages, Arbeitnow, Remotive.
+- **Sources**: Jooble (Belgian key), englishjobs.be, Company pages, Arbeitnow, Remotive.
 - **Company pages**: Greenhouse, Lever, Ashby, Recruitee, Workable, SmartRecruiters, Personio, Teamtailor, Workday. Any other site via the website reader.
 - **Website reader**: known platform behind the page → page + next pages (max 10) → hidden browser reading the site's JSON job list (keeps link filters) → sitemap. Opens only ads matching your keywords. (Issue #3.)
 - **Search page**: counts and header follow your filters ("showing 6 of 39"). "Show filtered out" lists every dropped job with the reason.
@@ -23,6 +23,8 @@ _Last updated: 16 Dec 2026_
 
 - **Jooble saved per role** (issue #15): each role's Jooble result is kept 12h, so rescans only call Jooble for new roles (100 calls/day limit).
 
+- **englishjobs.be source** (issue #19): English-only Belgian jobs, no key or daily limit. One search per role (max 3 pages), saved 12h. Short previews only.
+
 ## In progress
 - Nothing. Issues #1, #3 and #4 merged into main through PR #2 (11 Dec). Tested on Odoo, Capgemini, Deloitte, KPMG.
 
@@ -30,5 +32,5 @@ _Last updated: 16 Dec 2026_
 - "All ads" search (parked, see reminder at the top of IDEAS.md).
 
 ## Known issues
-- Jooble only returns a short preview of each ad.
+- Jooble and englishjobs.be only return a short preview of each ad.
 - Long job lists (e.g. Accenture without filters, ~100 pages): only the first 10 pages are read.

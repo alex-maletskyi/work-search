@@ -57,6 +57,26 @@ export const remotivePayload = {
   ]
 }
 
+// englishjobs.be search page, trimmed from the real markup.
+const ejJob = (id, title, items, preview) =>
+  `<!-- result --><div id="${id}" class="job js-job min-h-40 w-full bg-white" itemprop="itemListElement"><div class="p-3">` +
+  `<a href="/clickout/${id}?ql=q&amp;sig=abc&amp;e=tok&amp;p=1&amp;pg=1" class="js-joblink flex text-2xl" rel="nofollow" itemprop="url" source="talent" target="_blank">` +
+  `<svg viewBox="0 0 24 22"><path d="M1 1"></path></svg><h3 class="h-full pl-1" itemprop="title">${title}</h3></a>` +
+  `<div class="flex flex-col sm:flex-row"><div class="flex-1"><ul class="space-y-1 px-0.5 py-3">` +
+  items.map((t, i) => `<li class="flex text-sm${i ? '' : ' break-words'}"><svg><path d="M2 2"></path></svg> ${t}</li>`).join('') +
+  `</ul></div><div class="mr-4 flex-1 pt-0 text-sm leading-5 text-gray-400 sm:pt-3"><img src="https://cdn-logos.talent.com/x.png" alt="Logo" class="float-right">${preview}</div></div></div></div><!-- end result -->`
+
+export const englishjobsPage = (count, jobs) =>
+  `<!DOCTYPE html><html><head><title>developer English-speaking jobs in Belgium</title></head><body>` +
+  `<h1 class="text-3xl leading-normal">${count == null ? '' : `<span class="bg-serp-count-background px-3 text-serp-count-text">${count}</span> `}<span class="text-serp-h1-text">developer English-speaking jobs in Belgium</span></h1>` +
+  `<div id="results" itemscope itemtype="http://schema.org/ItemList">${jobs.join('')}</div></body></html>`
+
+export const englishjobsHtml = englishjobsPage(3, [
+  ejJob('aa11bb22cc33dd44', 'Junior Front-end Developer', ['Byte &amp; Co', 'Brussels', 'December 10', 'no experience'], 'Build <em>React</em> interfaces with JavaScript, HTML and CSS in an English-speaking team.'),
+  ejJob('ee55ff66aa77bb88', 'Full Stack Developer', ['Remote Labs', 'Belgium', 'November 30', 'remote work'], 'Node.js and React work for clients across Europe.'),
+  ejJob('cc99dd00ee11ff22', 'Store Manager', ['Shop', 'Ghent', 'December 1'], 'Run the shop floor.')
+])
+
 // Replaces global fetch with one that serves the fixtures above.
 export function installFetchMock() {
   const calls = []
@@ -71,6 +91,7 @@ export function installFetchMock() {
     else if (u.includes('jooble.org/api')) body = jooblePayload
     else if (u.includes('arbeitnow.com')) body = u.includes('page=1') ? arbeitnowPayload : { data: [] }
     else if (u.includes('remotive.com')) body = remotivePayload
+    if (u.startsWith('https://englishjobs.be/jobs/')) return new Response(englishjobsHtml, { status: 200, headers: { 'Content-Type': 'text/html' } })
     if (!body) return new Response('not found', { status: 404 })
     return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
   }

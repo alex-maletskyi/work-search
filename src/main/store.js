@@ -12,7 +12,7 @@ export const DEFAULT_PROFILE = {
   includeOtherCountries: false,
   companies: DEFAULT_COMPANIES,
   keys: { joobleKey: '' },
-  enabledSources: { jooble: true, companies: true, arbeitnow: true, remotive: true }
+  enabledSources: { jooble: true, englishjobs: true, companies: true, arbeitnow: true, remotive: true }
 }
 
 const EMPTY = { profile: DEFAULT_PROFILE, jobs: {}, statuses: {}, sourceCache: {}, lastScan: null }

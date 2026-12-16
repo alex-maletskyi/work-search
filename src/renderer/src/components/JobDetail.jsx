@@ -79,8 +79,8 @@ export default function JobDetail({ job, onStatus, onClose }) {
           requirements yourself.
         </p>
       )}
-      {job.source === 'jooble' && (
-        <p className="muted small">Jooble only shares a short preview. Open the ad for the full text.</p>
+      {(job.source === 'jooble' || job.source === 'englishjobs') && (
+        <p className="muted small">{job.sourceName} only shares a short preview. Open the ad for the full text.</p>
       )}
     </aside>
   )
