@@ -2,6 +2,8 @@
 
 > **Reminder (parked 10 Dec): "All ads" search.** Keep every ad title + link a scan sees, not only profile matches. Search bar gets a **My matches / All ads** switch, so e.g. "SAP" finds any ad. A **Read this ad** button fetches the full text on demand. Optional: also ask Jooble for the typed word (1 of 100 daily calls). Trade-offs: only your companies + sources, link filters still apply, no score or language check until opened.
 
+> **Reminder (parked 16 Dec): EURES source.** The EU job portal includes Actiris, VDAB and Le Forem ads. No key, no daily limit, but no official API (its site uses an internal JSON search) and it asks for 10 s between calls, so one call per role takes 2–3 min. Idea to discuss: 1–2 calls in total (e.g. all IT jobs in Belgium), then filter by roles in the app. Check first that EURES supports such a search. Most ads are Dutch/French.
+
 ## Decided
 - **No LinkedIn / Indeed scraping**: their terms forbid it. Refused in the app.
 - **No AI or token usage**: plain keyword matching only.
