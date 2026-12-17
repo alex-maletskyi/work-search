@@ -15,6 +15,7 @@ No AI and no tokens. It uses job APIs and reads the careers pages of companies y
 - **English only:** ads written in Dutch, French or German, or that require those languages, are filtered out. Ads where they are only "a plus" are kept.
 - **Your location first:** Brussels, then the rest of Belgium, then remote. Place names are recognised in several languages (Bruxelles, Brüssel, Belgien…).
 - **Match score from 0 to 100:** based on your skills, your roles and junior level, lowered for senior roles and many years of experience.
+- **Years of experience on the card:** a pill like "2+ yrs", "3-5 yrs" or "No exp." when the ad says it. Only counted when the number sits next to experience words, so "20 years of history" is ignored.
 - **Exclude words:** a word like "Senior" in the title removes the job.
 - **No duplicates:** the same ad on several sites shows once, keeping the most complete version.
 

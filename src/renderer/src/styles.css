@@ -75,6 +75,7 @@ input, select { font: inherit; color: inherit; }
 .pill.saved { background: var(--amber-soft); color: var(--amber); }
 .pill.applied { background: var(--green-soft); color: var(--green); }
 .pill.unread { background: #eef0f3; color: #5b6472; }
+.pill.years { background: #f1ecfb; color: #6b46c1; }
 .company-report { margin: -4px 0 10px; font-size: 12px; color: #5b6472; }
 .company-report summary { cursor: pointer; }
 .company-report ul { margin: 6px 0 0; padding-left: 18px; }
