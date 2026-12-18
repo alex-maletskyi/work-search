@@ -1,4 +1,4 @@
-# Work Hunt
+# WorkFind
 
 A desktop app that scans job sites for **English-speaking junior developer roles**, ranks them against your profile, and keeps track of what you saved, applied to or hid. Built for job hunting in **Brussels / Belgium**, with remote roles as a fallback.
 
