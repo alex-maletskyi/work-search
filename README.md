@@ -53,7 +53,7 @@ No AI and no tokens. It uses job APIs and reads the careers pages of companies y
 | Source | Key | Notes |
 | --- | --- | --- |
 | [Jooble](https://be.jooble.org/api/about) | Free, 100 requests/day | Ask for a **Belgium** key. Aggregates Jobat, Indeed and others. Returns a short preview of each ad. Results saved 12h per role. |
-| [englishjobs.be](https://englishjobs.be) | None | English-speaking jobs in Belgium only. No API: its search pages are read (up to 3 pages per role), robots.txt respected. Short preview only; the link opens the full ad. Results saved 12h per role. |
+| [englishjobs.be](https://englishjobs.be) | None | English-speaking jobs in Belgium only. No API: its search pages are read (up to 3 pages per role), one request at a time, robots.txt respected. If the site says "too many requests", the app stops, shows what it already read and reads the remaining roles on the next scan. Short preview only; the link opens the full ad. Results saved 12h per role. |
 | **Company pages** | None | Careers pages of companies you choose. Greenhouse, Lever, Ashby, Recruitee, Workable, SmartRecruiters, Personio, Teamtailor and Workday are read through their public feeds. Any other site (e.g. Odoo) goes through the website reader below. LinkedIn, Indeed and similar boards are refused because their terms forbid it. |
 | [Arbeitnow](https://www.arbeitnow.com/blog/job-board-api) | None | EU tech jobs; only Belgian and remote ones are kept. |
 | [Remotive](https://remotive.com/remote-jobs/api) | None | Remote software jobs open to Europe. Cached for 6 hours to respect their limit of a few calls per day. Jobs credited to Remotive with a link back, as their terms ask. |

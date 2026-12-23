@@ -5,11 +5,14 @@ import path from 'node:path'
 import { createStore, DEFAULT_PROFILE } from '../src/main/store.js'
 import { createHandlers } from '../src/main/ipc.js'
 import { queryForRole, processJobs, runScan, cacheForVersion } from '../src/main/scan.js'
-import { installFetchMock, testCompanies } from './fixtures.js'
+import { installFetchMock, testCompanies, englishjobsHtml } from './fixtures.js'
+import { setPause, resetRateLimit } from '../src/main/sources/englishjobs.js'
 
 let store, api, calls
 
 beforeEach(() => {
+  setPause(0)
+  resetRateLimit()
   calls = installFetchMock()
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'work-hunt-'))
   store = createStore(dir)
@@ -141,6 +144,30 @@ describe('scan', () => {
     globalThis.fetch = base
     const next = await api['jobs:scan']()
     expect(next.lastScan.perSource.jooble.status).toBe('ok')
+  })
+
+  it('keeps the englishjobs.be roles it could read when the site rate-limits', async () => {
+    const base = globalThis.fetch
+    let limited = true
+    globalThis.fetch = async (url, opts) => {
+      const u = String(url)
+      if (limited && u.includes('englishjobs.be/jobs/full-stack-developer')) {
+        return new Response('Too many requests', { status: 429, statusText: 'Too Many Requests', headers: { 'Retry-After': '0' } })
+      }
+      return base(url, opts)
+    }
+    const first = await api['jobs:scan']()
+    expect(first.lastScan.perSource.englishjobs.status).toBe('ok')
+    expect(first.lastScan.perSource.englishjobs.count).toBeGreaterThan(0)
+    expect(first.lastScan.errors).toContainEqual(expect.stringMatching(/englishjobs\.be: 1 of 2 roles read \(the site asked the app to slow down\)/))
+    expect(Object.keys(store.get().sourceCache.englishjobs)).toEqual(['Front-end Developer'])
+
+    limited = false
+    resetRateLimit()
+    const before = calls.length
+    await api['jobs:scan']()
+    const asked = calls.slice(before).filter((c) => c.url.includes('englishjobs.be/jobs/')).map((c) => c.url)
+    expect(asked).toEqual(['https://englishjobs.be/jobs/full-stack-developer']) // only the missing role
   })
 
   it('drops saved results when the app code changes', async () => {

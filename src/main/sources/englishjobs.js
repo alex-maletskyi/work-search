@@ -11,19 +11,46 @@ import { stripHtml } from '../text.js'
 const ORIGIN = 'https://englishjobs.be'
 const PER_PAGE = 20
 export const MAX_PAGES = 3
-const MAX_PARALLEL = 4 // all roles search at once; keep the load on the site small
+// One request at a time with a pause between them: a scan with ~20 roles
+// sends ~60 requests, and the site answers "429 Too Many Requests" when they
+// arrive all at once. After a 429 the app stops asking until the time the site
+// gives (Retry-After), or 5 minutes.
+let pauseMs = 600
+const DEFAULT_WAIT_S = 5 * 60
+const MAX_WAIT_S = 30 * 60
+let queue = Promise.resolve()
+let blockedUntil = 0
 
-let active = 0
-const waiting = []
-async function getPage(url) {
-  while (active >= MAX_PARALLEL) await new Promise((resolve) => waiting.push(resolve))
-  active++
-  try {
-    return (await fetchText(url)).text
-  } finally {
-    active--
-    waiting.shift()?.()
+export const setPause = (ms) => (pauseMs = ms)
+export const resetRateLimit = () => {
+  blockedUntil = 0
+  queue = Promise.resolve()
+}
+
+export class RateLimited extends Error {
+  constructor(until) {
+    super('englishjobs.be asked the app to slow down')
+    this.until = until
   }
+}
+
+function getPage(url) {
+  const turn = queue.then(async () => {
+    if (Date.now() < blockedUntil) throw new RateLimited(blockedUntil)
+    try {
+      return (await fetchText(url)).text
+    } catch (err) {
+      if (err.status === 429) {
+        blockedUntil = Date.now() + Math.min(err.retryAfter ?? DEFAULT_WAIT_S, MAX_WAIT_S) * 1000
+        throw new RateLimited(blockedUntil)
+      }
+      throw err
+    } finally {
+      if (pauseMs) await new Promise((resolve) => setTimeout(resolve, pauseMs))
+    }
+  })
+  queue = turn.catch(() => {})
+  return turn
 }
 
 const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december']
@@ -98,18 +125,20 @@ export const englishjobs = {
     if (!(await robotsFor(ORIGIN)).allowed(new URL(first).pathname)) {
       throw new Error('robots.txt no longer allows reading its search pages')
     }
-    const text = await getPage(first)
+    const text = await getPage(first) // a failure here fails the role (not saved, tried next scan)
     const count = resultCount(text)
     if (!count) return [] // no match for this role: the page lists unrelated jobs
     const pages = Math.min(MAX_PAGES, Math.ceil(count / PER_PAGE))
     const rest = await Promise.all(
-      Array.from({ length: pages - 1 }, (_, i) =>
-        getPage(searchUrl(role, i + 2)).catch(() => '')
-      )
+      Array.from({ length: pages - 1 }, (_, i) => getPage(searchUrl(role, i + 2)).catch(() => null))
     )
     const seen = new Set()
-    return [text, ...rest]
+    const jobs = [text, ...rest]
+      .filter(Boolean)
       .flatMap((html) => parseList(html))
       .filter((job) => !seen.has(job.id) && seen.add(job.id))
+    // A missing page 2 or 3: show what we have, but don't save the role for
+    // 12 hours, so the next scan reads it whole.
+    return rest.includes(null) ? { jobs, partial: true } : jobs
   }
 }

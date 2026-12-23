@@ -40,16 +40,31 @@ async function searchPerRole(source, profile, cache, now) {
   const roles = [...new Set((profile.roles.length ? profile.roles : ['developer']).map(queryForRole))]
   const saved = source.cacheHours ? (cache[source.id] = keepFresh(cache[source.id], source.cacheHours, now)) : {}
   let fetched = 0
+  const failed = []
   const results = await Promise.all(
     roles.map(async (role) => {
       if (fresh(saved[role], source.cacheHours, now)) return { jobs: saved[role].jobs, warnings: [] }
       fetched++
-      const result = unwrap(await source.search({ role, keys: profile.keys, profile }))
-      if (source.cacheHours) saved[role] = { fetchedAt: new Date(now).toISOString(), jobs: result.jobs }
-      return result
+      try {
+        const result = unwrap(await source.search({ role, keys: profile.keys, profile }))
+        // A role read only in part isn't saved, so the next scan reads it again.
+        if (source.cacheHours && !result.partial) saved[role] = { fetchedAt: new Date(now).toISOString(), jobs: result.jobs }
+        return result
+      } catch (err) {
+        failed.push(err)
+        return { jobs: [], warnings: [] }
+      }
     })
   )
-  return { jobs: results.flatMap((r) => r.jobs), warnings: results.flatMap((r) => r.warnings), cached: fetched === 0 }
+  // Every role failed (e.g. a wrong key): the source failed. Some failed: show
+  // what was read and say the rest comes on the next scan.
+  if (failed.length && failed.length === fetched && fetched === roles.length) throw failed[0]
+  const warnings = results.flatMap((r) => r.warnings)
+  if (failed.length) {
+    const reason = failed.find((e) => e.until) ? 'the site asked the app to slow down' : failed[0].message
+    warnings.push(`${source.name}: ${roles.length - failed.length} of ${roles.length} roles read (${reason}). The rest will be read on the next scan.`)
+  }
+  return { jobs: results.flatMap((r) => r.jobs), warnings, cached: fetched === 0 }
 }
 
 // Drops expired roles (and the old whole-source format) from a per-role cache.
@@ -59,7 +74,7 @@ function keepFresh(entries, hours, now) {
 }
 
 // A source returns either an array of jobs or { jobs, warnings }.
-const unwrap = (r) => (Array.isArray(r) ? { jobs: r, warnings: [] } : { jobs: r.jobs, warnings: r.warnings || [], report: r.report })
+const unwrap = (r) => (Array.isArray(r) ? { jobs: r, warnings: [] } : { jobs: r.jobs, warnings: r.warnings || [], report: r.report, partial: r.partial })
 
 async function fetchSource(source, profile, cache, now) {
   if (source.perRole !== false) return searchPerRole(source, profile, cache, now)
