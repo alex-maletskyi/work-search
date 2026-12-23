@@ -1,12 +1,17 @@
 import { describe, it, expect, beforeEach } from 'vitest'
-import { englishjobs, parseList, resultCount, listDate, searchUrl } from '../src/main/sources/englishjobs.js'
+import { englishjobs, parseList, resultCount, listDate, searchUrl, setPause, resetRateLimit, RateLimited } from '../src/main/sources/englishjobs.js'
+import { retryAfterSeconds } from '../src/main/sources/http.js'
 import { clearRobotsCache } from '../src/main/sources/webpage.js'
 import { englishjobsHtml, englishjobsPage } from './fixtures.js'
 
 const NOW = Date.parse('2026-12-16T12:00:00Z')
 
 describe('englishjobs.be', () => {
-  beforeEach(() => clearRobotsCache())
+  beforeEach(() => {
+    clearRobotsCache()
+    setPause(0)
+    resetRateLimit()
+  })
 
   it('builds one search URL per role', () => {
     expect(searchUrl('Front-end Developer')).toBe('https://englishjobs.be/jobs/front-end-developer')
@@ -65,5 +70,53 @@ describe('englishjobs.be', () => {
     globalThis.fetch = async (url) =>
       String(url).endsWith('/robots.txt') ? new Response('User-agent: *\nDisallow: /jobs/') : new Response(englishjobsHtml)
     await expect(englishjobs.search({ role: 'Developer' })).rejects.toThrow(/robots\.txt/)
+  })
+
+  it('sends one request at a time', async () => {
+    let open = 0
+    let most = 0
+    globalThis.fetch = async (url) => {
+      if (String(url).endsWith('/robots.txt')) return new Response('')
+      most = Math.max(most, ++open)
+      await new Promise((r) => setTimeout(r, 5))
+      open--
+      return new Response(englishjobsPage(95, []).replace('</div></body>', '') + englishjobsHtml.split('<div id="results"')[1])
+    }
+    await Promise.all(['Developer', 'Tester', 'Designer'].map((role) => englishjobs.search({ role })))
+    expect(most).toBe(1)
+  })
+
+  it('stops asking after a 429 until the time the site gives', async () => {
+    const urls = []
+    globalThis.fetch = async (url) => {
+      const u = String(url)
+      if (u.endsWith('/robots.txt')) return new Response('')
+      urls.push(u)
+      return new Response('Too many requests', { status: 429, statusText: 'Too Many Requests', headers: { 'Retry-After': '120' } })
+    }
+    const err = await englishjobs.search({ role: 'Developer' }).catch((e) => e)
+    expect(err).toBeInstanceOf(RateLimited)
+    expect(err.until - Date.now()).toBeGreaterThan(110e3)
+    await expect(englishjobs.search({ role: 'Tester' })).rejects.toBeInstanceOf(RateLimited)
+    expect(urls).toHaveLength(1) // the second search didn't reach the site
+  })
+
+  it('marks a role partial when page 2 or 3 is refused', async () => {
+    globalThis.fetch = async (url) => {
+      const u = String(url)
+      if (u.endsWith('/robots.txt')) return new Response('')
+      if (u.includes('page=3')) return new Response('busy', { status: 503 })
+      return new Response(englishjobsPage(95, []).replace('</div></body>', '') + englishjobsHtml.split('<div id="results"')[1])
+    }
+    const result = await englishjobs.search({ role: 'Developer' })
+    expect(result.partial).toBe(true)
+    expect(result.jobs).toHaveLength(3)
+  })
+
+  it('reads Retry-After as seconds or a date', () => {
+    const now = Date.parse('2026-12-23T14:00:00Z')
+    expect(retryAfterSeconds('120', now)).toBe(120)
+    expect(retryAfterSeconds('Wed, 23 Dec 2026 14:05:00 GMT', now)).toBe(300)
+    expect(retryAfterSeconds('', now)).toBe(null)
   })
 })

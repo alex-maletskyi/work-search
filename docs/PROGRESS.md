@@ -1,6 +1,6 @@
 # Progress
 
-_Last updated: 16 Dec 2026_
+_Last updated: 23 Dec 2026_
 
 ## Done
 - **v1 app**: Electron + React + Vite. Three pages: Search, Tracker, Profile. Local JSON storage, no AI.
@@ -26,6 +26,8 @@ _Last updated: 16 Dec 2026_
 - **englishjobs.be source** (issue #19): English-only Belgian jobs, no key or daily limit. One search per role (max 3 pages), saved 12h. Short previews only.
 
 - **Years of experience pill** (issue #23): cards show "2+ yrs", "3-5 yrs" or "No exp." when the ad states it. The score uses the same reading.
+
+- **englishjobs.be rate limit** (issue #28): one request at a time with a pause; on "429 Too Many Requests" the app stops, shows the roles already read and reads the rest next scan. Roles with a missing page aren't saved. One failing role no longer hides the others (Jooble too).
 
 ## In progress
 - Nothing. Issues #1, #3 and #4 merged into main through PR #2 (11 Dec). Tested on Odoo, Capgemini, Deloitte, KPMG.

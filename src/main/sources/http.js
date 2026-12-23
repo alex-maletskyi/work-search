@@ -21,10 +21,19 @@ function summarizeBody(body) {
   }
 }
 
+// Retry-After is either a number of seconds or a date.
+export function retryAfterSeconds(value, now = Date.now()) {
+  if (!value) return null
+  if (/^\d+$/.test(value.trim())) return Number(value)
+  const at = Date.parse(value)
+  return Number.isNaN(at) ? null : Math.max(0, Math.round((at - now) / 1000))
+}
+
 export class HttpError extends Error {
-  constructor(status, statusText, detail) {
+  constructor(status, statusText, detail, retryAfter = null) {
     super(`HTTP ${status} ${statusText}`.trim() + (detail && !statusText.includes(detail) ? ` (${detail})` : ''))
     this.status = status
+    this.retryAfter = retryAfter // seconds the site asks us to wait (429/503), if it said
   }
 }
 
@@ -37,7 +46,7 @@ async function request(url, options = {}, accept) {
   if (!res.ok) {
     const body = await res.text().catch(() => '')
     const detail = summarizeBody(body)
-    throw new HttpError(res.status, res.statusText, detail === `Error ${res.status}` ? '' : detail)
+    throw new HttpError(res.status, res.statusText, detail === `Error ${res.status}` ? '' : detail, retryAfterSeconds(res.headers?.get?.('retry-after')))
   }
   return res
 }
